@@ -1,4 +1,4 @@
-from pathlib import Path
+//from pathlib import Path
 
 code = r'''/**
  * FriendCodeForum Node 3.0
@@ -1186,6 +1186,6 @@ app.listen(PORT, "0.0.0.0", () => {
   }, 3000);
 });
 
-path = Path("/mnt/data/server.js")
-path.write_text(code, encoding="utf-8")
-print(f"Created {path} ({len(code.splitlines())} lines, {path.stat().st_size} bytes)")
+//path = Path("/mnt/data/server.js")
+//path.write_text(code, encoding="utf-8")
+//print(f"Created {path} ({len(code.splitlines())} lines, {path.stat().st_size} bytes)")
