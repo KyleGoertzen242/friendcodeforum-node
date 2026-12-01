@@ -32,7 +32,10 @@ const ALLOWED_ORIGINS = [
   "https://kylegoertzen242.github.io",
   "https://www.friendcodeforum.com",
   "https://kylegoertzen242.github.io/blockchain",
-  "https://node-base.base44.app"
+  "https://node-base.base44.app",
+  "https://kylegoertzen242.github.io/friendcodeforum-node",
+  "https://kylegoertzen242.github.io/node-base-node",
+  "https://kylegoertzen242.github.io/page"
 ];
 
 // ==========================================
