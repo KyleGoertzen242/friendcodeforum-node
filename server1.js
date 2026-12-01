@@ -4,20 +4,6 @@
 //out = Path("/mnt/data/friendcodeforum-node-fixed")
 //out.mkdir(exist_ok=True)
 
-server_js = r'''/**
- * FriendCodeForum Distributed Website Node 4.0
- * Static website snapshots + authenticated peer replication.
- *
- * Node.js 18+ | npm install express
- *
- * Each node is an independently deployed copy of this server.
- * Set PUBLIC_URL to this node's public HTTPS origin and set the same
- * strong NETWORK_SECRET on every trusted node.
- *
- * This mirrors authorized, publicly fetchable static website files.
- * It does not execute downloaded server code or replicate live databases,
- * logins, server-side functions, or private content.
- */
 "use strict";
 
 const express = require("express");
