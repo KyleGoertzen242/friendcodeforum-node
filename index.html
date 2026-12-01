@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d18">
+<meta name="description" content="FriendCodeForum distributed website hosting and peer network dashboard.">
+<title>FriendCodeForum — Distributed Network</title>
+<style>
+:root{
+  color-scheme:dark;--bg:#080d18;--panel:#101a2b;--panel2:#0b1422;
+  --line:#263750;--text:#edf4ff;--muted:#91a3bd;--blue:#4388ff;
+  --cyan:#43d7e8;--green:#35d99b;--red:#ff687b;--amber:#ffc66b;
+  --shadow:0 18px 50px #0005
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(ellipse at 15% 0%,#142b4a 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+button,input,textarea{font:inherit}
+button{cursor:pointer}
+a{color:var(--cyan);text-decoration:none}
+a:hover{text-decoration:underline}
+.shell{max-width:1240px;margin:auto;padding:26px 20px 50px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:13px}
+.logo{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#236be7,#24c5d6);font-size:23px;box-shadow:0 8px 28px #1674df55}
+h1{font-size:clamp(22px,4vw,30px);margin:0;letter-spacing:-.7px}
+.subtitle{color:var(--muted);font-size:13px;margin-top:2px}
+.top-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#0c1727;padding:8px 12px;border-radius:999px;color:var(--muted);font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);display:inline-block}
+.dot.online{background:var(--green);box-shadow:0 0 12px #35d99b88}
+.dot.offline{background:var(--red)}
+.hero{border:1px solid #294467;border-radius:20px;padding:25px;background:linear-gradient(120deg,#132b4b,#102039 55%,#102b37);box-shadow:var(--shadow);margin-bottom:18px;display:flex;justify-content:space-between;gap:22px;align-items:center}
+.hero h2{margin:0 0 7px;font-size:clamp(20px,3vw,27px)}
+.hero p{margin:0;color:#b4c5dc;max-width:700px}
+.hero-mark{font-size:56px;opacity:.9}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:18px}
+.stat,.card{background:linear-gradient(180deg,#111d30,#0e1828);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 25px #0002}
+.stat{padding:17px}
+.stat-label{font-size:11px;letter-spacing:1px;color:var(--muted);font-weight:700}
+.stat-value{font-size:27px;font-weight:750;letter-spacing:-.7px;margin-top:5px;overflow-wrap:anywhere}
+.stat-sub{font-size:12px;color:var(--muted);margin-top:3px}
+.card{padding:20px;margin-bottom:16px}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:15px}
+h2.section-title{font-size:18px;margin:0}
+h3{font-size:15px;margin:0 0 7px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid transparent;border-radius:10px;padding:10px 14px;background:linear-gradient(135deg,#347cf1,#2862cf);color:white;font-weight:650;font-size:13px}
+.btn:hover{filter:brightness(1.12)}
+.btn.secondary{background:#17263b;border-color:#344b68;color:#dce9fb}
+.btn.ghost{background:transparent;border-color:#344b68;color:#b9c9de}
+.btn.danger{background:#512532;border-color:#82404c;color:#ffdce1}
+.btn:disabled{opacity:.55;cursor:wait}
+input,textarea{width:100%;background:#081321;border:1px solid #30445f;border-radius:10px;padding:11px 12px;color:var(--text);outline:none}
+input:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px #4388ff22}
+textarea{min-height:95px;resize:vertical}
+label{display:block;color:#b8c8dc;font-size:12px;font-weight:650;margin:0 0 6px}
+.field{margin-bottom:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.info{padding:12px;border:1px solid #253750;border-radius:11px;background:#0a1422;min-width:0}
+.info .key{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}
+.info .val{margin-top:4px;overflow-wrap:anywhere;font-weight:600}
+.site-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.site{border:1px solid #293d57;background:#0a1524;border-radius:13px;padding:15px;min-width:0}
+.site-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.site-name{font-weight:700}
+.status-tag{font-size:11px;border-radius:99px;padding:4px 8px;background:#352c1c;color:var(--amber);white-space:nowrap}
+.status-tag.hosted{background:#12372f;color:var(--green)}
+.site-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0 12px}
+.site-actions{display:flex;gap:7px;flex-wrap:wrap}
+.site-actions .btn{padding:8px 10px;font-size:12px}
+.list{display:flex;flex-direction:column}
+.row-item{padding:13px 0;border-top:1px solid #253750;display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+.row-item:first-child{border-top:0}
+.row-main{min-width:0;overflow-wrap:anywhere}
+.row-title{font-weight:650}
+.row-sub{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:3px}
+.empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed #34445c;border-radius:11px}
+.post{padding:14px 0;border-top:1px solid #253750}
+.post:first-child{border-top:0}
+.post-content{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0}
+.post-meta{font-size:11px;color:var(--muted)}
+.status-line{display:flex;align-items:center;gap:9px}
+.notice{padding:11px 13px;border-radius:10px;background:#10243a;border:1px solid #294667;color:#b9d5f5;font-size:12px;margin-top:12px}
+.notice.warn{background:#302719;border-color:#69502a;color:#ffdaa0}
+.notice.error{background:#321d28;border-color:#75404e;color:#ffc3cd}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#b8d7ff;font-size:12px}
+footer{text-align:center;color:#71839d;font-size:12px;padding:22px}
+.hidden{display:none!important}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.shell{padding:17px 12px 35px}.topbar{align-items:flex-start;flex-direction:column}.hero{padding:19px}.hero-mark{font-size:38px}.site-grid,.two,.info-grid{grid-template-columns:1fr}.card{padding:16px}.stat{padding:14px}.stat-value{font-size:23px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="topbar">
+    <div class="brand">
+      <div class="logo">🌐</div>
+      <div><h1>FriendCodeForum</h1><div class="subtitle">Distributed Website Network · Node Console</div></div>
+    </div>
+    <div class="top-actions">
+      <span class="pill"><span id="liveDot" class="dot"></span><span id="liveLabel">Connecting…</span></span>
+      <button class="btn secondary" id="refreshBtn" type="button">↻ Refresh</button>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div>
+      <h2>Your network. Your nodes. Your replicated sites.</h2>
+      <p>Monitor this FriendCodeForum node, inspect peer connections, manage website snapshots, and publish posts synchronized across authenticated network peers.</p>
+    </div>
+    <div class="hero-mark">◈</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2 class="section-title">Node connection</h2><div class="muted small">Set the public URL of the Node.js server running this dashboard.</div></div>
+    </div>
+    <div class="two">
+      <div class="field"><label for="apiBase">Node API URL</label><input id="apiBase" type="url" placeholder="https://your-node.example.com"></div>
+      <div class="field"><label for="networkSecret">Network secret (admin actions only)</label><input id="networkSecret" type="password" autocomplete="off" placeholder="Enter NETWORK_SECRET"></div>
+    </div>
+    <div class="toolbar"><button class="btn" id="connectBtn" type="button">Connect to node</button><span class="muted small">The secret is kept only in this browser tab and is sent only with authenticated requests.</span></div>
+    <div id="connectionMessage" class="notice">Enter your deployed node URL, then connect. The default is the existing Render address.</div>
+  </section>
+
+  <section class="grid">
+    <div class="stat"><div class="stat-label">NODE STATUS</div><div class="stat-value" id="nodeStatus">—</div><div class="stat-sub" id="nodeStatusSub">Waiting for connection</div></div>
+    <div class="stat"><div class="stat-label">UPTIME</div><div class="stat-value" id="uptime">—</div><div class="stat-sub">Since this process started</div></div>
+    <div class="stat"><div class="stat-label">REGISTERED PEERS</div><div class="stat-value" id="peerCount">—</div><div class="stat-sub">Configured network peers</div></div>
+    <div class="stat"><div class="stat-label">COMMUNITY POSTS</div><div class="stat-value" id="postCount">—</div><div class="stat-sub">Stored on this node</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2 class="section-title">Node information</h2><div class="muted small">Live information returned by <code>/api/status</code>.</div></div></div>
+    <div class="info-grid">
+      <div class="info"><div class="key">Node ID</div><div class="val" id="nodeId">—</div></div>
+      <div class="info"><div class="key">Node version</div><div class="val" id="version">—</div></div>
+      <div class="info"><div class="key">Network authentication</div><div class="val" id="authState">—</div></div>
+      <div class="info"><div class="key">Website replication</div><div class="val" id="replicationState">—</div></div>
+      <div class="info"><div class="key">Public node URL</div><div class="val" id="publicUrl">—</div></div>
+      <div class="info"><div class="key">Last checked</div><div class="val" id="lastChecked">—</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2 class="section-title">Replicated websites</h2><div class="muted small">The seven configured website snapshots on this node.</div></div><button class="btn secondary" id="reloadSitesBtn" type="button">Reload sites</button></div>
+    <div id="sites" class="site-grid"><div class="empty">Connect to your node to load website status.</div></div>
+    <div class="notice">A local replica is a snapshot of fetchable website files. It does not run the original site's backend, authentication service, or database.</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2 class="section-title">Replication monitor</h2><div class="muted small">Snapshot state and most recent refresh time.</div></div><button class="btn secondary" id="reloadReplicationBtn" type="button">Refresh monitor</button></div>
+    <div id="replicationList" class="list"><div class="empty">No replication data loaded.</div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2 class="section-title">Network peers</h2><div class="muted small">Other registered FriendCodeForum nodes.</div></div><button class="btn secondary" id="reloadPeersBtn" type="button">Reload peers</button></div>
+    <div id="peers" class="list"><div class="empty">No peer data loaded.</div></div>
+    <hr style="border:0;border-top:1px solid #263750;margin:18px 0">
+    <h3>Add a peer node</h3>
+    <div class="two">
+      <div class="field"><label for="peerName">Peer name</label><input id="peerName" maxlength="80" placeholder="My second node"></div>
+      <div class="field"><label for="peerUrl">Peer HTTPS URL</label><input id="peerUrl" type="url" placeholder="https://another-node.example.com"></div>
+    </div>
+    <button class="btn" id="addPeerBtn" type="button">＋ Register peer</button>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><div><h2 class="section-title">Community posts</h2><div class="muted small">Posts are stored locally and broadcast to configured peers.</div></div><button class="btn secondary" id="reloadPostsBtn" type="button">Reload posts</button></div>
+    <div class="two">
+      <div class="field"><label for="postAuthor">Display name</label><input id="postAuthor" maxlength="100" placeholder="Your name"></div>
+      <div class="field"><label for="postContent">Message</label><textarea id="postContent" maxlength="5000" placeholder="Share an update with the network…"></textarea></div>
+    </div>
+    <button class="btn" id="publishBtn" type="button">Publish post</button>
+    <div id="posts" class="list" style="margin-top:15px"><div class="empty">No posts loaded.</div></div>
+  </section>
+
+  <footer>FriendCodeForum Distributed Network · Independent nodes · Replicated website snapshots</footer>
+</div>
+<script>
+(() => {
+  "use strict";
+  const DEFAULT_API = "https://friendcodeforum-node.onrender.com";
+  const $ = id => document.getElementById(id);
+  let API = (localStorage.getItem("fcf_node_api") || DEFAULT_API).replace(/\/+$/,"");
+  $("apiBase").value = API;
+
+  function setMessage(message, type="") {
+    const el=$("connectionMessage");
+    el.textContent=message;
+    el.className="notice"+(type ? " "+type : "");
+  }
+  function setLive(online,label) {
+    $("liveDot").className="dot "+(online?"online":"offline");
+    $("liveLabel").textContent=label;
+  }
+  function escDate(value) {
+    if(!value) return "Not available";
+    const d=new Date(value);
+    return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
+  }
+  function duration(sec) {
+    sec=Math.max(0,Number(sec)||0);
+    const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);
+    return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m`;
+  }
+  function apiUrl(endpoint) { return API + endpoint; }
+  async function request(endpoint, options={}) {
+    const headers={...(options.headers||{})};
+    if(options.body && !headers["Content-Type"]) headers["Content-Type"]="application/json";
+    if(options.auth) {
+      const secret=$("networkSecret").value.trim();
+      if(!secret) throw new Error("Enter the network secret to perform this admin action.");
+      headers["X-Network-Secret"]=secret;
+    }
+    const response=await fetch(apiUrl(endpoint),{...options,headers,cache:"no-store"});
+    const raw=await response.text();
+    let data={};
+    try { data=raw ? JSON.parse(raw) : {}; } catch { data={message:raw}; }
+    if(!response.ok) throw new Error(data.error || data.message || `Server returned HTTP ${response.status}`);
+    return data;
+  }
+  function make(tag,cls,text) {
+    const el=document.createElement(tag);
+    if(cls) el.className=cls;
+    if(text!==undefined) el.textContent=text;
+    return el;
+  }
+  function addLink(parent,url,label,cls="") {
+    const a=make("a",cls,label);
+    a.href=url;a.target="_blank";a.rel="noopener noreferrer";parent.append(a);
+    return a;
+  }
+  async function loadStatus() {
+    const data=await request("/api/status");
+    $("nodeStatus").textContent=String(data.status||"Unknown").toUpperCase();
+    $("nodeStatusSub").textContent=data.decentralized ? "Distributed node response" : "Node response received";
+    $("uptime").textContent=duration(data.uptime);
+    $("peerCount").textContent=Number(data.peers||0);
+    $("postCount").textContent=Number(data.posts||0);
+    $("nodeId").textContent=data.id||"—";
+    $("version").textContent=data.version||"—";
+    $("authState").textContent=data.networkAuthenticated?"Enabled":"Not configured";
+    $("replicationState").textContent=data.websiteReplication?"Enabled":"Not reported";
+    $("publicUrl").textContent=data.url||API;
+    $("lastChecked").textContent=new Date().toLocaleTimeString();
+    setLive(true,"Node online");
+    return data;
+  }
+  async function loadSites() {
+    const data=await request("/api/sites");
+    const root=$("sites");root.replaceChildren();
+    const sites=Array.isArray(data.sites)?data.sites:[];
+    if(!sites.length){root.append(make("div","empty","No websites are configured on this node."));return;}
+    for(const site of sites) {
+      const card=make("article","site");
+      const top=make("div","site-top");
+      top.append(make("div","site-name",site.name||site.id));
+      top.append(make("span","status-tag"+(site.hosted?" hosted":""),site.hosted?"Snapshot ready":"Not captured"));
+      card.append(top);
+      card.append(make("div","site-meta",`${site.id} · ${Number(site.files||0)} files · ${site.lastSnapshot?"Updated "+escDate(site.lastSnapshot):"No snapshot yet"}`));
+      const actions=make("div","site-actions");
+      if(site.hosted) addLink(actions,apiUrl(`/sites/${encodeURIComponent(site.id)}/`),"Open local replica","btn");
+      addLink(actions,site.source,"Original website","btn secondary");
+      const replicate=make("button","btn secondary","Replicate now");
+      replicate.type="button";
+      replicate.addEventListener("click",()=>replicateSite(site.id,replicate));
+      actions.append(replicate);
+      card.append(actions);root.append(card);
+    }
+  }
+  async function replicateSite(id,button) {
+    button.disabled=true;button.textContent="Replicating…";
+    try {
+      const result=await request(`/api/sites/${encodeURIComponent(id)}/replicate`,{method:"POST",auth:true});
+      setMessage(`Replication started/completed for ${id}. Captured ${result.manifest?.fileCount ?? "an unknown number of"} files.`,"");
+      await Promise.all([loadSites(),loadReplication()]);
+    } catch(e) {setMessage(e.message,"error");}
+    finally {button.disabled=false;button.textContent="Replicate now";}
+  }
+  async function loadReplication() {
+    const data=await request("/api/replication/status");
+    const root=$("replicationList");root.replaceChildren();
+    const sites=Array.isArray(data.sites)?data.sites:[];
+    if(!sites.length){root.append(make("div","empty","No replication status returned."));return;}
+    for(const site of sites) {
+      const row=make("div","row-item"),main=make("div","row-main");
+      main.append(make("div","row-title",site.id));
+      main.append(make("div","row-sub",`${site.hasReplica?"Local snapshot available":"No local snapshot"} · ${site.lastSnapshot?escDate(site.lastSnapshot):"Never refreshed"}`));
+      row.append(main,make("span","status-tag"+(site.hasReplica?" hosted":""),site.hasReplica?"Available":"Missing"));
+      root.append(row);
+    }
+  }
+  async function loadPeers() {
+    const data=await request("/api/peers");
+    const root=$("peers");root.replaceChildren();
+    const peers=Array.isArray(data.peers)?data.peers:[];
+    if(!peers.length){root.append(make("div","empty","No peers registered yet. Add another independently running node above."));return;}
+    for(const peer of peers) {
+      const row=make("div","row-item"),main=make("div","row-main");
+      main.append(make("div","row-title",peer.name||"Unnamed peer"));
+      addLink(main,peer.url,peer.url,"row-sub");
+      main.append(make("div","row-sub",`Peer ID: ${peer.id||"—"} · Registered: ${escDate(peer.registeredAt)}`));
+      const remove=make("button","btn danger","Remove");
+      remove.type="button";
+      remove.addEventListener("click",async()=>{
+        if(!confirm(`Remove peer "${peer.name}" from this node?`))return;
+        remove.disabled=true;
+        try {await request(`/api/peers/${encodeURIComponent(peer.id)}`,{method:"DELETE",auth:true});await loadPeers();await loadStatus();setMessage("Peer removed.");}
+        catch(e){setMessage(e.message,"error");remove.disabled=false;}
+      });
+      row.append(main,remove);root.append(row);
+    }
+  }
+  async function loadPosts() {
+    const data=await request("/api/posts");
+    const root=$("posts");root.replaceChildren();
+    const posts=Array.isArray(data.posts)?data.posts:[];
+    if(!posts.length){root.append(make("div","empty","No community posts yet."));$("postCount").textContent="0";return;}
+    $("postCount").textContent=String(data.count ?? posts.length);
+    posts.slice().reverse().forEach(post=>{
+      const item=make("article","post");
+      item.append(make("div","row-title",post.author||"Anonymous"));
+      item.append(make("div","post-content",post.content||""));
+      item.append(make("div","post-meta",`${escDate(post.createdAt)} · Node ${String(post.originNode||"").slice(0,12)}`));
+      root.append(item);
+    });
+  }
+  async function refreshAll(showMessage=false) {
+    $("refreshBtn").disabled=true;
+    try {
+      await loadStatus();
+      const results=await Promise.allSettled([loadSites(),loadReplication(),loadPeers(),loadPosts()]);
+      const failed=results.filter(x=>x.status==="rejected");
+      if(failed.length) setMessage("Node is online, but one or more dashboard sections could not load: "+failed.map(x=>x.reason.message).join(" · "),"warn");
+      else if(showMessage) setMessage("All network information refreshed successfully.");
+    } catch(e) {
+      setLive(false,"Node unavailable");
+      $("nodeStatus").textContent="OFFLINE";
+      $("nodeStatusSub").textContent=e.message;
+      setMessage("Could not connect: "+e.message,"error");
+    } finally {$("refreshBtn").disabled=false;}
+  }
+  $("connectBtn").addEventListener("click",async()=>{
+    const value=$("apiBase").value.trim().replace(/\/+$/,"");
+    if(!/^https?:\/\//i.test(value)){setMessage("Enter a valid node URL beginning with https:// or http://.","error");return;}
+    API=value;localStorage.setItem("fcf_node_api",API);
+    await refreshAll(true);
+  });
+  $("refreshBtn").addEventListener("click",()=>refreshAll(true));
+  $("reloadSitesBtn").addEventListener("click",()=>loadSites().catch(e=>setMessage(e.message,"error")));
+  $("reloadReplicationBtn").addEventListener("click",()=>loadReplication().catch(e=>setMessage(e.message,"error")));
+  $("reloadPeersBtn").addEventListener("click",()=>loadPeers().catch(e=>setMessage(e.message,"error")));
+  $("reloadPostsBtn").addEventListener("click",()=>loadPosts().catch(e=>setMessage(e.message,"error")));
+  $("addPeerBtn").addEventListener("click",async()=>{
+    const name=$("peerName").value.trim(),url=$("peerUrl").value.trim();
+    if(!name||!url){setMessage("Enter both a peer name and HTTPS URL.","error");return;}
+    try {
+      const result=await request("/api/peers",{method:"POST",auth:true,body:JSON.stringify({name,url})});
+      $("peerName").value="";$("peerUrl").value="";
+      await Promise.all([loadPeers(),loadStatus()]);
+      setMessage(`Peer registered: ${result.peer?.name||name}.`);
+    } catch(e){setMessage(e.message,"error");}
+  });
+  $("publishBtn").addEventListener("click",async()=>{
+    const author=$("postAuthor").value.trim(),content=$("postContent").value.trim();
+    if(!author||!content){setMessage("Enter a display name and a message before publishing.","error");return;}
+    const button=$("publishBtn");button.disabled=true;
+    try {
+      await request("/api/posts",{method:"POST",body:JSON.stringify({author,content})});
+      $("postContent").value="";
+      await Promise.all([loadPosts(),loadStatus()]);
+      setMessage("Your post was published to this node. Peer delivery runs in the background.");
+    } catch(e){setMessage(e.message,"error");}
+    finally{button.disabled=false;}
+  });
+  refreshAll();
+  setInterval(()=>refreshAll(false),20000);
+})();
+</script>
+</body>
+</html>
