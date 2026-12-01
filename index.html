@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d18">
+<meta name="description" content="FriendCodeForum distributed website hosting and peer replication control panel.">
+<title>FriendCodeForum — Network Control</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#111b2b;--panel2:#0b1422;--line:#26374d;--text:#eaf1fb;--muted:#94a6bf;--green:#55e6a5;--red:#ff7185;--blue:#7eafff;--amber:#f5c76b;--shadow:0 16px 42px #0004}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 15% -10%,#193252 0,transparent 42%),radial-gradient(ellipse at 100% 0,#10243a 0,transparent 36%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit}button,a{ -webkit-tap-highlight-color:transparent}a{color:#a9caff}button{cursor:pointer}
+.wrap{max-width:1240px;margin:auto;padding:24px 17px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.brand{display:flex;align-items:center;gap:13px}.logo{width:46px;height:46px;border:1px solid #3b5b80;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#1b3b62,#101c30);font-size:22px;box-shadow:0 7px 25px #0004}
+h1{font-size:clamp(24px,4vw,35px);letter-spacing:-.8px;line-height:1.12;margin:0}.subtitle{margin:6px 0 0;color:var(--muted);font-size:13px}.topright{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.pill{border:1px solid var(--line);border-radius:999px;padding:7px 11px;color:var(--muted);font-size:12px}.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#66778c;margin-right:7px}.live-dot.good{background:var(--green);box-shadow:0 0 12px #55e6a588}.live-dot.bad{background:var(--red)}
+.panel{background:linear-gradient(145deg,#142238eF,#0e1726f5);border:1px solid var(--line);border-radius:17px;padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.panelhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}h2{font-size:18px;margin:0;letter-spacing:-.2px}.hint{font-size:12px;color:var(--muted);margin:4px 0 0}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.field{flex:1;min-width:190px}label{display:block;color:var(--muted);font-size:12px;margin:8px 0 5px}
+input{width:100%;border:1px solid var(--line);border-radius:10px;background:#080f1c;color:var(--text);padding:11px 12px;outline:none;min-height:43px}input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #7eafff1b}
+.btn{border:1px solid #3b5d87;background:linear-gradient(135deg,#1b416e,#173052);color:#f2f7ff;border-radius:10px;padding:10px 13px;font-weight:650;min-height:41px;display:inline-flex;align-items:center;justify-content:center;gap:7px;text-decoration:none}
+.btn:hover{filter:brightness(1.15)}.btn:disabled{opacity:.45;cursor:not-allowed}.btn.secondary{background:#172538;border-color:var(--line)}.btn.danger{background:#472431;border-color:#744052}.btn.ghost{background:transparent;border-color:var(--line);color:var(--muted)}
+.notice{font-size:13px;color:var(--muted);margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}.notice.good{color:var(--green)}.notice.bad{color:var(--red)}.notice.warn{color:var(--amber)}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}.metric{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}.metric strong{display:block;font-size:22px;margin-top:4px;overflow-wrap:anywhere}.metric .subvalue{font-size:11px;color:var(--muted);margin-top:3px}
+.meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin:12px 0 0}.tabs{display:flex;gap:7px;overflow:auto;padding:2px 0 10px}.tab{white-space:nowrap;background:#101b2a;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:8px 13px}.tab.active{background:#1b3c62;color:#fff;border-color:#416a9c}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.site,.peer{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:14px;min-width:0}.site-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.site h3{font-size:15px;margin:0 0 4px}.muted{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.status{font-size:12px;white-space:nowrap}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#6e7d91;margin-right:6px}.dot.good{background:var(--green);box-shadow:0 0 9px #55e6a555}.dot.bad{background:var(--red)}.dot.warn{background:var(--amber)}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}.actions .btn{font-size:12px;min-height:34px;padding:7px 10px}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:7px 12px;font-size:13px}.kv span:nth-child(odd){color:var(--muted)}.kv span:nth-child(even){overflow-wrap:anywhere}
+.list{display:grid;gap:9px}.empty{color:var(--muted);font-size:13px;padding:12px 2px}.peerline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.peerline strong{font-size:14px}.log{background:#070d16;border:1px solid var(--line);border-radius:11px;padding:11px;max-height:260px;overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.logline{padding:3px 0;border-bottom:1px solid #ffffff0b}.logline:last-child{border:0}.time{color:#7890ad;margin-right:8px}
+.hidden{display:none!important}.right{margin-left:auto}.small{font-size:12px}.warning{border-left:3px solid var(--amber);padding:8px 11px;background:#f5c76b0b;color:#d7c49c;border-radius:4px;font-size:12px;margin-top:12px}
+.progress{height:7px;background:#09111e;border-radius:99px;overflow:hidden;border:1px solid var(--line);margin-top:10px}.progress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4f8fff,#55e6a5);transition:width .2s}
+.footer{text-align:center;color:#71839b;font-size:11px;margin-top:22px}
+@media(max-width:850px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){.wrap{padding:17px 11px 40px}.panel{padding:14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:1fr}.field{min-width:100%}.row>.btn{width:100%}.kv{grid-template-columns:110px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+ <div class="brand"><div class="logo">⌘</div><div><h1>FriendCodeForum Network</h1><p class="subtitle">Distributed website hosting · trusted peer replication · node operations</p></div></div>
+ <div class="topright"><span class="pill"><i id="headerDot" class="live-dot"></i><span id="headerState">NOT CONNECTED</span></span><span class="pill">CONTROL PANEL 4.1</span></div>
+</header>
+
+<section class="panel" id="connectionPanel">
+ <div class="panelhead"><div><h2>Node connection</h2><p class="hint">Connect this dashboard to a deployed FriendCodeForum Node 4.0 server.</p></div><button class="btn ghost" id="forgetUrl" type="button">Clear saved URL</button></div>
+ <div class="row"><div class="field"><label for="apiUrl">Public Node API URL</label><input id="apiUrl" inputmode="url" autocomplete="url" placeholder="https://your-node.onrender.com"></div><button class="btn" id="connectBtn" type="button">Connect</button><button class="btn secondary" id="refreshBtn" type="button">Refresh data</button></div>
+ <div class="row"><div class="field"><label for="networkSecret">Network secret — needed only for admin actions</label><input id="networkSecret" type="password" autocomplete="off" placeholder="Same NETWORK_SECRET configured on your node"></div><button class="btn secondary" id="toggleSecret" type="button">Show</button></div>
+ <div id="connectionNotice" class="notice">Enter your node's HTTPS URL, then connect. Your network secret is kept only in this browser tab and is not saved.</div>
+</section>
+
+<section class="panel">
+ <div class="panelhead"><div><h2>Network overview</h2><p class="hint">Live information returned by your connected node.</p></div><span class="pill" id="lastUpdated">Not updated</span></div>
+ <div class="metrics">
+  <div class="metric"><small>Node status</small><strong id="mStatus">—</strong><div class="subvalue" id="mVersion">Waiting for connection</div></div>
+  <div class="metric"><small>Registered peers</small><strong id="mPeers">—</strong><div class="subvalue">Saved peer addresses</div></div>
+  <div class="metric"><small>Online peers</small><strong id="mOnline">—</strong><div class="subvalue">Most recent health checks</div></div>
+  <div class="metric"><small>Uptime</small><strong id="mUptime">—</strong><div class="subvalue">Current process uptime</div></div>
+  <div class="metric"><small>Website replicas</small><strong id="mReplicas">—</strong><div class="subvalue">Sites with local snapshots</div></div>
+ </div>
+ <div class="meta" id="nodeMeta">Node ID, public URL, and authentication state will appear here.</div>
+</section>
+
+<nav class="tabs" aria-label="Dashboard sections">
+ <button class="tab active" data-tab="websites" type="button">Website replicas</button>
+ <button class="tab" data-tab="peers" type="button">Peer network</button>
+ <button class="tab" data-tab="diagnostics" type="button">Diagnostics</button>
+ <button class="tab" data-tab="activity" type="button">Activity log</button>
+</nav>
+
+<section class="panel tabpage" id="page-websites">
+ <div class="panelhead"><div><h2>Replicated websites</h2><p class="hint">Open the local snapshot, visit the original source, or request a fresh capture.</p></div><button class="btn" id="replicateAllBtn" type="button">Replicate all seven</button></div>
+ <div class="row"><div class="field"><label for="siteFilter">Filter websites</label><input id="siteFilter" placeholder="Search by website name or ID"></div><span class="pill" id="siteSummary">Waiting for site data</span></div>
+ <div class="progress hidden" id="replicateProgress"><i id="replicateProgressBar"></i></div>
+ <div class="notice" id="replicateNotice"></div>
+ <div class="cards" id="siteCards"><div class="empty">Connect to a node to load its website replicas.</div></div>
+ <div class="warning">A replica is a static snapshot. It does not include the original site's database, user logins, server-side code, or live application sessions. A source site can be offline while an already-captured local snapshot remains available.</div>
+</section>
+
+<section class="panel tabpage hidden" id="page-peers">
+ <div class="panelhead"><div><h2>Trusted peer network</h2><p class="hint">Add another independently deployed node to exchange website snapshots.</p></div><button class="btn secondary" id="checkPeersBtn" type="button">Check all peers</button></div>
+ <div class="row"><div class="field"><label for="peerName">Peer name</label><input id="peerName" placeholder="My second node"></div><div class="field"><label for="peerUrl">Peer public HTTPS URL</label><input id="peerUrl" inputmode="url" placeholder="https://second-node.onrender.com"></div><button class="btn" id="addPeerBtn" type="button">Add peer</button></div>
+ <div class="notice" id="peerNotice">Both nodes need the same NETWORK_SECRET and each needs its own PUBLIC_URL. Use the HTTPS origin only, without a path.</div>
+ <div class="list" id="peerCards"><div class="empty">No peer data loaded.</div></div>
+ <div class="warning">Adding a peer attempts a reciprocal handshake and sends existing snapshots. It does not automatically discover every node on the internet. Only add nodes you trust because they receive your shared network secret.</div>
+</section>
+
+<section class="panel tabpage hidden" id="page-diagnostics">
+ <div class="panelhead"><div><h2>Connection diagnostics</h2><p class="hint">Test the public health endpoint and inspect the API responses this dashboard relies on.</p></div><button class="btn" id="runDiagnosticsBtn" type="button">Run diagnostics</button></div>
+ <div id="diagnosticResults" class="list"><div class="empty">Run diagnostics to test your node connection.</div></div>
+ <div class="actions"><button class="btn secondary" id="copyDiagnosticsBtn" type="button">Copy diagnostics</button><button class="btn secondary" id="downloadDiagnosticsBtn" type="button">Download report</button></div>
+ <div class="warning">If the health endpoint works but browser requests fail, check that the dashboard's origin is allowed by the server's CORS configuration. If admin requests return 401, check that both nodes use the exact same NETWORK_SECRET.</div>
+</section>
+
+<section class="panel tabpage hidden" id="page-activity">
+ <div class="panelhead"><div><h2>Local activity log</h2><p class="hint">Actions and errors observed by this dashboard in this browser session.</p></div><button class="btn ghost" id="clearLogBtn" type="button">Clear log</button></div>
+ <div class="log" id="activityLog">Dashboard ready. Connect to a node to begin.</div>
+</section>
+
+<footer class="footer">FriendCodeForum Distributed Website Node · Dashboard 4.1 · No forum-post controls</footer>
+</main>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const state = { base:"", secret:"", status:null, sites:[], peers:[], replication:null, diagnostics:[], busy:false, poll:null, logs:[] };
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const stamp = () => new Date().toLocaleTimeString();
+function log(message, kind="info") {
+  state.logs.unshift({time:stamp(),message:String(message),kind});
+  state.logs=state.logs.slice(0,100);
+  renderLog();
+}
+function renderLog() {
+  $("activityLog").innerHTML=state.logs.length?state.logs.map(x=>`<div class="logline"><span class="time">${escapeHtml(x.time)}</span><span>${escapeHtml(x.message)}</span></div>`).join(""):"No activity recorded.";
+}
+function notice(id,message,kind="") { const el=$(id);el.textContent=message;el.className="notice"+(kind?" "+kind:""); }
+function baseUrl() {
+  let raw=$("apiUrl").value.trim();
+  if(!raw) throw new Error("Enter your Node API URL.");
+  if(!/^https?:\/\//i.test(raw)) raw="https://"+raw;
+  const u=new URL(raw);
+  if(!["https:","http:"].includes(u.protocol)) throw new Error("Use an HTTP or HTTPS node URL.");
+  if(u.username||u.password||u.search||u.hash) throw new Error("Enter only the node origin or base URL, without credentials, query, or fragment.");
+  return u.origin + u.pathname.replace(/\/+$/,"");
+}
+function authHeaders(admin=false) {
+  const headers={"Accept":"application/json","Content-Type":"application/json"};
+  if(admin && state.secret) headers["X-Network-Secret"]=state.secret;
+  return headers;
+}
+async function api(path, options={}) {
+  const url=state.base+path;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(), options.timeout || 20000);
+  try {
+    const response=await fetch(url,{method:options.method||"GET",headers:authHeaders(!!options.admin),body:options.body,signal:controller.signal,cache:"no-store"});
+    const text=await response.text();
+    let data={};try{data=text?JSON.parse(text):{}}catch{data={raw:text.slice(0,500)}}
+    if(!response.ok) {
+      const error=new Error(data.error || data.message || `HTTP ${response.status}`);
+      error.status=response.status;error.data=data;throw error;
+    }
+    return data;
+  } catch(error) {
+    if(error.name==="AbortError") throw new Error("Request timed out. Check that the node is awake and reachable.");
+    if(error instanceof TypeError) throw new Error("Could not reach the node from this browser. Check the URL, server status, HTTPS, and CORS settings.");
+    throw error;
+  } finally {clearTimeout(timeout);}
+}
+function formatDuration(seconds) {
+  let n=Math.max(0,Number(seconds)||0);const d=Math.floor(n/86400);n%=86400;const h=Math.floor(n/3600);n%=3600;const m=Math.floor(n/60);
+  return d?`${d}d ${h}h ${m}m`:`${h}h ${m}m`;
+}
+function setConnection(online,label) {
+  $("headerDot").className="live-dot "+(online?"good":"bad");
+  $("headerState").textContent=label;
+}
+function currentSecret() { state.secret=$("networkSecret").value; }
+function setBusy(button,busy,label) {
+  if(!button)return;
+  if(busy){button.dataset.oldText=button.textContent;button.textContent=label||"Working…";button.disabled=true;}
+  else{button.textContent=button.dataset.oldText||button.textContent;button.disabled=false;}
+}
+function switchTab(name) {
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));
+  document.querySelectorAll(".tabpage").forEach(p=>p.classList.toggle("hidden",p.id!=="page-"+name));
+}
+async function connect() {
+  let button=$("connectBtn");setBusy(button,true,"Connecting…");
+  try {
+    state.base=baseUrl();localStorage.setItem("fcf_node_api",state.base);currentSecret();
+    const health=await api("/api/health");
+    if(health.status!=="online") throw new Error("The server responded, but its health status is not online.");
+    setConnection(true,"CONNECTED");notice("connectionNotice",`Connected to ${state.base} · Node ${health.nodeId||"ID unavailable"} · API ${health.version||"version unknown}`,"good");
+    log(`Connected to ${state.base} (${health.nodeId||"node ID unavailable"}).`,"good");
+    await loadAll();
+  } catch(e) {
+    setConnection(false,"CONNECTION ERROR");notice("connectionNotice",e.message,"bad");log("Connection failed: "+e.message,"error");
+    $("mStatus").textContent="Error";
+  } finally {setBusy(button,false);}
+}
+async function loadAll() {
+  if(!state.base) state.base=baseUrl();
+  const results=await Promise.allSettled([api("/api/status"),api("/api/sites"),api("/api/peers"),api("/api/replication/status")]);
+  const labels=["node status","website list","peer list","replication status"];
+  const errors=[];
+  results.forEach((r,i)=>{if(r.status==="rejected")errors.push(`${labels[i]}: ${r.reason.message}`);});
+  if(results[0].status==="fulfilled")state.status=results[0].value;
+  if(results[1].status==="fulfilled")state.sites=results[1].value.sites||[];
+  if(results[2].status==="fulfilled")state.peers=results[2].value.peers||[];
+  if(results[3].status==="fulfilled")state.replication=results[3].value;
+  renderOverview();renderSites();renderPeers();renderReplication();
+  $("lastUpdated").textContent="Updated "+stamp();
+  if(errors.length){notice("connectionNotice",errors.join("\n"),"warn");log("Some dashboard data failed: "+errors.join(" | "),"error");}
+  else{notice("connectionNotice",`Connected · refreshed ${stamp()}`,"good");setConnection(true,"CONNECTED");}
+}
+function renderOverview() {
+  const s=state.status;if(!s)return;
+  $("mStatus").textContent=s.status||"Unknown";$("mVersion").textContent="Version "+(s.version||"—");
+  $("mPeers").textContent=s.peers??state.peers.length;$("mOnline").textContent=s.onlinePeers??"—";
+  $("mUptime").textContent=formatDuration(s.uptime);
+  const hosted=state.sites.filter(x=>x.hosted).length;$("mReplicas").textContent=`${hosted}/${state.sites.length||7}`;
+  $("nodeMeta").textContent=`Node ID: ${s.id||"—"} · Public URL: ${s.url||"PUBLIC_URL not configured"} · Network authentication: ${s.networkAuthenticated?"enabled":"NOT CONFIGURED"} · Last server timestamp: ${s.timestamp?new Date(s.timestamp).toLocaleString():"—"}`;
+}
+function renderSites() {
+  const filter=$("siteFilter").value.trim().toLowerCase();
+  const all=state.sites.filter(s=>(s.name+" "+s.id+" "+s.source).toLowerCase().includes(filter));
+  $("siteSummary").textContent=`${state.sites.filter(s=>s.hosted).length} of ${state.sites.length} replicated`;
+  if(!all.length){$("siteCards").innerHTML='<div class="empty">No websites match this filter.</div>';return;}
+  $("siteCards").innerHTML=all.map(s=>{
+    const local=state.base+s.localUrl;
+    return `<article class="site">
+      <div class="site-top"><div><h3>${escapeHtml(s.name)}</h3><div class="muted">${escapeHtml(s.id)}</div></div><span class="status"><i class="dot ${s.hosted?"good":"bad"}"></i>${s.hosted?"Snapshot ready":"Not captured"}</span></div>
+      <p class="muted">${escapeHtml(s.source)}</p>
+      <div class="kv"><span>Files</span><span>${Number(s.files)||0}</span><span>Snapshot</span><span>${s.lastSnapshot?escapeHtml(new Date(s.lastSnapshot).toLocaleString()):"Never"}</span></div>
+      <div class="actions">
+       <a class="btn ${s.hosted?"":"secondary"}" ${s.hosted?`href="${escapeHtml(local)}" target="_blank" rel="noopener"`:"aria-disabled=true"}>Open local replica</a>
+       <a class="btn secondary" href="${escapeHtml(s.source)}" target="_blank" rel="noopener">Original website</a>
+       <button class="btn" type="button" data-replicate="${escapeHtml(s.id)}">Capture now</button>
+       <button class="btn ghost" type="button" data-copy="${escapeHtml(local)}">Copy replica URL</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+function renderPeers() {
+  if(!state.peers.length){$("peerCards").innerHTML='<div class="empty">No peers registered. Deploy another independent copy of this Node server, then add its HTTPS URL above.</div>';return;}
+  $("peerCards").innerHTML=state.peers.map(p=>{
+    const h=p.health||{};const stateText=h.online===true?"Online":h.online===false?"Offline":"Not checked";
+    return `<article class="peer"><div class="peerline"><strong><i class="dot ${h.online===true?"good":h.online===false?"bad":"warn"}"></i>${escapeHtml(p.name||"Unnamed peer")}</strong><span class="status">${stateText}</span></div>
+    <div class="muted">${escapeHtml(p.url)}</div><div class="muted">Peer ID: ${escapeHtml(p.id||"—")} · ${h.latencyMs!=null?`${h.latencyMs} ms`:h.error?escapeHtml(h.error):"No recent latency data"} · ${h.checkedAt?escapeHtml(new Date(h.checkedAt).toLocaleString()):"Not checked"}</div>
+    <div class="actions"><button class="btn secondary" type="button" data-peer-open="${escapeHtml(p.url)}">Open peer</button><button class="btn ghost" type="button" data-peer-copy="${escapeHtml(p.url)}">Copy URL</button><button class="btn danger" type="button" data-remove-peer="${escapeHtml(p.id)}">Remove peer</button></div></article>`;
+  }).join("");
+}
+function renderReplication() {
+  const r=state.replication;if(!r)return;
+  const interval=Math.round((r.refreshIntervalMs||1800000)/60000);
+  $("replicateNotice").textContent=`Automatic source refresh interval: ${interval} minutes. Each connected peer can receive completed snapshots.`;
+}
+async function replicateOne(id, button) {
+  currentSecret();if(!state.secret)throw new Error("Enter the network secret before capturing a website.");
+  setBusy(button,true,"Capturing…");
+  try {
+    const data=await api(`/api/sites/${encodeURIComponent(id)}/replicate`,{method:"POST",admin:true,body:"{}"});
+    const count=data.manifest?.fileCount??data.manifest?.files?.length??"?";
+    log(`Captured ${id}: ${count} files. Peer distribution started.`,"good");
+    notice("replicateNotice",`${id} captured successfully. ${count} files; peer distribution is running in the background.`,"good");
+    await loadAll();
+  } catch(e) {log(`Capture failed for ${id}: ${e.message}`,"error");throw e;}
+  finally {setBusy(button,false);}
+}
+async function replicateAll() {
+  if(state.busy)return;
+  currentSecret();if(!state.secret){notice("replicateNotice","Enter the network secret first.","bad");return;}
+  const btn=$("replicateAllBtn");setBusy(btn,true,"Capturing all…");state.busy=true;
+  const bar=$("replicateProgress"),fill=$("replicateProgressBar");bar.classList.remove("hidden");
+  let done=0,failed=[];
+  try {
+    for(const site of state.sites) {
+      notice("replicateNotice",`Capturing ${site.name} (${done+1}/${state.sites.length})…`);
+      try {
+        const d=await api(`/api/sites/${encodeURIComponent(site.id)}/replicate`,{method:"POST",admin:true,body:"{}"});
+        log(`Captured ${site.id}: ${d.manifest?.fileCount??"?"} files.`,"good");
+      } catch(e) {failed.push(`${site.id}: ${e.message}`);log(`Capture failed ${site.id}: ${e.message}`,"error");}
+      done++;fill.style.width=`${Math.round(done/state.sites.length*100)}%`;
+    }
+    await loadAll();
+    notice("replicateNotice",failed.length?`Finished with ${failed.length} error(s):\n${failed.join("\n")}`:`All ${done} website captures completed successfully. Peer distribution runs in the background.`,failed.length?"warn":"good");
+  } finally {state.busy=false;setBusy(btn,false);setTimeout(()=>bar.classList.add("hidden"),2500);}
+}
+async function addPeer() {
+  currentSecret();if(!state.secret)throw new Error("Enter the network secret first.");
+  const name=$("peerName").value.trim(),url=$("peerUrl").value.trim();
+  if(!name)throw new Error("Enter a name for the peer.");
+  if(!url)throw new Error("Enter the peer's public HTTPS URL.");
+  const parsed=new URL(/^https?:\/\//i.test(url)?url:"https://"+url);
+  if(parsed.protocol!=="https:")throw new Error("Peer URL must use HTTPS.");
+  if(parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter only the peer origin, without a path.");
+  const d=await api("/api/peers",{method:"POST",admin:true,body:JSON.stringify({name,url:parsed.origin})});
+  $("peerName").value="";$("peerUrl").value="";
+  notice("peerNotice",d.message||"Peer registration request sent.","good");log(`Peer ${name} registered at ${parsed.origin}.`,"good");
+  await loadAll();
+}
+async function checkPeers() {
+  currentSecret();if(!state.secret)throw new Error("Enter the network secret first.");
+  const btn=$("checkPeersBtn");setBusy(btn,true,"Checking…");
+  try {const d=await api("/api/peers/check",{method:"POST",admin:true,body:"{}"});state.peers=d.peers||[];renderPeers();await loadAll();const online=state.peers.filter(p=>p.health?.online).length;notice("peerNotice",`Peer checks finished: ${online} of ${state.peers.length} online.`,"good");log(`Peer health checks: ${online}/${state.peers.length} online.`,"good");}
+  finally{setBusy(btn,false);}
+}
+async function removePeer(id,button) {
+  if(!confirm("Remove this trusted peer from the node?"))return;
+  currentSecret();if(!state.secret)throw new Error("Enter the network secret first.");
+  setBusy(button,true,"Removing…");
+  try{await api(`/api/peers/${encodeURIComponent(id)}`,{method:"DELETE",admin:true});log(`Removed peer ${id}.`,"warn");await loadAll();}
+  finally{setBusy(button,false);}
+}
+function renderDiagnostics(items) {
+  state.diagnostics=items;
+  $("diagnosticResults").innerHTML=items.map(x=>`<article class="peer"><div class="peerline"><strong><i class="dot ${x.ok?"good":"bad"}"></i>${escapeHtml(x.name)}</strong><span class="status">${x.ok?"PASS":"FAIL"}</span></div><div class="muted">${escapeHtml(x.detail)}</div></article>`).join("");
+}
+async function diagnostics() {
+  if(!state.base)state.base=baseUrl();
+  const checks=[];
+  async function run(name,fn){const t=performance.now();try{const detail=await fn();checks.push({name,ok:true,detail:`${detail} · ${Math.round(performance.now()-t)} ms`});}catch(e){checks.push({name,ok:false,detail:e.message});}}
+  await run("Node health endpoint",async()=>{const d=await api("/api/health");if(d.status!=="online")throw Error("Health endpoint did not report online.");return `Node ${d.nodeId||"unknown"} · v${d.version||"unknown"}`;});
+  await run("Node status endpoint",async()=>{const d=await api("/api/status");return `Status ${d.status}; ${d.peers} peers; authentication ${d.networkAuthenticated?"enabled":"not configured"}`;});
+  await run("Website list endpoint",async()=>{const d=await api("/api/sites");if(!Array.isArray(d.sites))throw Error("Response did not contain a sites array.");return `${d.sites.length} configured sites returned`;});
+  await run("Peer list endpoint",async()=>{const d=await api("/api/peers");if(!Array.isArray(d.peers))throw Error("Response did not contain a peers array.");return `${d.peers.length} registered peers returned`;});
+  await run("Replication status endpoint",async()=>{const d=await api("/api/replication/status");if(!Array.isArray(d.sites))throw Error("Response did not contain replication site data.");return `${d.sites.filter(s=>s.hasReplica).length}/${d.sites.length} local replicas available`;});
+  renderDiagnostics(checks);const passed=checks.filter(x=>x.ok).length;log(`Diagnostics complete: ${passed}/${checks.length} checks passed.`,passed===checks.length?"good":"error");
+}
+function diagnosticText() {
+  return JSON.stringify({generatedAt:new Date().toISOString(),nodeUrl:state.base,node:state.status,sites:state.sites,peers:state.peers,checks:state.diagnostics},null,2);
+}
+async function copyText(text) {
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);return;}
+  const t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();const ok=document.execCommand("copy");t.remove();if(!ok)throw new Error("Copy is not supported by this browser.");
+}
+function downloadReport() {
+  const blob=new Blob([diagnosticText()],{type:"application/json"});
+  const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="friendcodeforum-node-diagnostics.json";a.click();URL.revokeObjectURL(url);
+}
+function handleError(id,e){notice(id,e.message,"bad");log(e.message,"error");}
+
+$("connectBtn").addEventListener("click",connect);
+$("refreshBtn").addEventListener("click",async()=>{try{if(!state.base)state.base=baseUrl();await loadAll();}catch(e){handleError("connectionNotice",e);}});
+$("forgetUrl").addEventListener("click",()=>{localStorage.removeItem("fcf_node_api");$("apiUrl").value="";state.base="";setConnection(false,"NOT CONNECTED");notice("connectionNotice","Saved node URL cleared.");});
+$("toggleSecret").addEventListener("click",()=>{const input=$("networkSecret");input.type=input.type==="password"?"text":"password";$("toggleSecret").textContent=input.type==="password"?"Show":"Hide";});
+$("networkSecret").addEventListener("input",currentSecret);
+$("apiUrl").addEventListener("keydown",e=>{if(e.key==="Enter")connect();});
+$("siteFilter").addEventListener("input",renderSites);
+$("replicateAllBtn").addEventListener("click",replicateAll);
+$("addPeerBtn").addEventListener("click",async()=>{const b=$("addPeerBtn");setBusy(b,true,"Adding…");try{await addPeer();}catch(e){handleError("peerNotice",e);}finally{setBusy(b,false);}});
+$("checkPeersBtn").addEventListener("click",async()=>{try{await checkPeers();}catch(e){handleError("peerNotice",e);}});
+$("runDiagnosticsBtn").addEventListener("click",async()=>{const b=$("runDiagnosticsBtn");setBusy(b,true,"Testing…");try{await diagnostics();}catch(e){log("Diagnostics could not run: "+e.message,"error");renderDiagnostics([{name:"Dashboard connection",ok:false,detail:e.message}]);}finally{setBusy(b,false);}});
+$("copyDiagnosticsBtn").addEventListener("click",async()=>{try{await copyText(diagnosticText());log("Diagnostics copied to clipboard.","good");}catch(e){log(e.message,"error");}});
+$("downloadDiagnosticsBtn").addEventListener("click",downloadReport);
+$("clearLogBtn").addEventListener("click",()=>{state.logs=[];renderLog();});
+document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.tab)));
+$("siteCards").addEventListener("click",async e=>{
+ const rep=e.target.closest("[data-replicate]");const copy=e.target.closest("[data-copy]");
+ if(rep){const id=rep.dataset.replicate;try{await replicateOne(id,rep);}catch(err){handleError("replicateNotice",err);}}
+ if(copy){try{await copyText(copy.dataset.copy);notice("replicateNotice","Replica URL copied.","good");}catch(err){handleError("replicateNotice",err);}}
+});
+$("peerCards").addEventListener("click",async e=>{
+ const del=e.target.closest("[data-remove-peer]"),open=e.target.closest("[data-peer-open]"),copy=e.target.closest("[data-peer-copy]");
+ if(del){try{await removePeer(del.dataset.removePeer,del);}catch(err){handleError("peerNotice",err);}}
+ if(open)window.open(open.dataset.peerOpen,"_blank","noopener");
+ if(copy){try{await copyText(copy.dataset.peerCopy);notice("peerNotice","Peer URL copied.","good");}catch(err){handleError("peerNotice",err);}}
+});
+$("apiUrl").value=localStorage.getItem("fcf_node_api")||"";
+renderLog();
+if($("apiUrl").value.trim())connect();
+})();
+</script>
+</body>
+</html>
