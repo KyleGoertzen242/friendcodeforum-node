@@ -2,9 +2,9 @@
   "name": "friendcodeforum-node",
   "version": "2.0.0",
   "description": "FriendCodeForum decentralized node",
-  "main": "server.js",
+  "main": "server1.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server1.js"
   },
   "dependencies": {
     "express": "^5.1.0"
