@@ -31,9 +31,8 @@ const MAX_SYNC_HOPS = 3;
 const ALLOWED_ORIGINS = [
   "https://kylegoertzen242.github.io",
   "https://www.friendcodeforum.com",
-  "https://friendcodeforum.com",
-  "https://www.friendcodeforum.com",
-  "https://friendcodeforum.com"
+  "https://kylegoertzen242.github.io/blockchain",
+  "https://node-base.base44.app"
 ];
 
 // ==========================================
