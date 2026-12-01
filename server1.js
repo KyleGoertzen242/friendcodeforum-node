@@ -1,21 +1,23 @@
 //from pathlib import Path
+//import zipfile, textwrap
 
-code = r'''/**
- * FriendCodeForum Node 3.0
- * Distributed website snapshots + peer replication + post synchronization.
+//out = Path("/mnt/data/friendcodeforum-node-fixed")
+//out.mkdir(exist_ok=True)
+
+server_js = r'''/**
+ * FriendCodeForum Distributed Website Node 4.0
+ * Static website snapshots + authenticated peer replication.
  *
- * Requirements: Node.js 18+ and Express 4/5.
- * Install: npm install express
+ * Node.js 18+ | npm install express
  *
- * IMPORTANT:
- * - This mirrors authorized, publicly fetchable website files.
- * - It does not execute downloaded server code.
- * - Dynamic application databases/authentication require an explicit export
- *   integration. Use /api/site-backups/:id for authenticated JSON backups.
- * - Each hosting node must run this server independently with the same
- *   NETWORK_SECRET. Website origins are NOT automatically peer nodes.
+ * Each node is an independently deployed copy of this server.
+ * Set PUBLIC_URL to this node's public HTTPS origin and set the same
+ * strong NETWORK_SECRET on every trusted node.
+ *
+ * This mirrors authorized, publicly fetchable static website files.
+ * It does not execute downloaded server code or replicate live databases,
+ * logins, server-side functions, or private content.
  */
-
 "use strict";
 
 const express = require("express");
@@ -25,1167 +27,605 @@ const crypto = require("crypto");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(
-  process.env.DATA_DIR || path.join(__dirname, "data")
-);
-
-const PEERS_FILE = path.join(DATA_DIR, "peers.json");
-const POSTS_FILE = path.join(DATA_DIR, "posts.json");
-const NODE_ID_FILE = path.join(DATA_DIR, "node-id");
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
 const SITES_DIR = path.join(DATA_DIR, "sites");
-
+const PEERS_FILE = path.join(DATA_DIR, "peers.json");
+const NODE_ID_FILE = path.join(DATA_DIR, "node-id");
 const NETWORK_SECRET = process.env.NETWORK_SECRET || "";
-const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/+$/, "");
-
-const MAX_POSTS = 10000;
-const MAX_PEERS = 100;
-const MAX_SYNC_HOPS = 3;
-const MAX_SITE_FILES = 1200;
-const MAX_SITE_BYTES = 50 * 1024 * 1024;
+const PUBLIC_URL = normalizePublicUrl(process.env.PUBLIC_URL || "");
+const REFRESH_MS = Math.max(60_000, Number(process.env.SITE_REFRESH_INTERVAL_MS || 30 * 60 * 1000));
+const FETCH_TIMEOUT_MS = 12_000;
+const PEER_TIMEOUT_MS = 20_000;
+const MAX_FILES = 1200;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const SITE_SYNC_CHUNK_BYTES = 3 * 1024 * 1024;
-const SITE_REFRESH_INTERVAL_MS = Number(
-  process.env.SITE_REFRESH_INTERVAL_MS || 30 * 60 * 1000
-);
-const SITE_FETCH_TIMEOUT_MS = 12000;
+const MAX_SITE_BYTES = 50 * 1024 * 1024;
+const SYNC_BATCH_BYTES = 1_500_000;
+const MAX_PEERS = 100;
 
-// The seven requested website locations. GitHub Pages projects share an
-// origin, so sourcePath distinguishes each project website.
 const SITES = [
-  {
-    id: "kyle-home",
-    name: "Kyle Goertzen Website",
-    source: "https://kylegoertzen242.github.io/",
-    sourcePath: "/"
-  },
-  {
-    id: "friendcodeforum",
-    name: "FriendCodeForum",
-    source: "https://www.friendcodeforum.com/",
-    sourcePath: "/"
-  },
-  {
-    id: "blockchain",
-    name: "Kyle20000 Blockchain",
-    source: "https://kylegoertzen242.github.io/blockchain/",
-    sourcePath: "/blockchain/"
-  },
-  {
-    id: "node-base",
-    name: "Node Base",
-    source: "https://node-base.base44.app/",
-    sourcePath: "/"
-  },
-  {
-    id: "friendcodeforum-node",
-    name: "FriendCodeForum Node",
-    source: "https://kylegoertzen242.github.io/friendcodeforum-node/",
-    sourcePath: "/friendcodeforum-node/"
-  },
-  {
-    id: "node-base-node",
-    name: "Node Base Node",
-    source: "https://kylegoertzen242.github.io/node-base-node/",
-    sourcePath: "/node-base-node/"
-  },
-  {
-    id: "page",
-    name: "Kyle Goertzen Page",
-    source: "https://kylegoertzen242.github.io/page/",
-    sourcePath: "/page/"
-  }
+  { id: "kyle-home", name: "Kyle Goertzen Website", source: "https://kylegoertzen242.github.io/", sourcePath: "/" },
+  { id: "friendcodeforum", name: "FriendCodeForum", source: "https://www.friendcodeforum.com/", sourcePath: "/" },
+  { id: "blockchain", name: "Kyle20000 Blockchain", source: "https://kylegoertzen242.github.io/blockchain/", sourcePath: "/blockchain/" },
+  { id: "node-base", name: "Node Base", source: "https://node-base.base44.app/", sourcePath: "/" },
+  { id: "friendcodeforum-node", name: "FriendCodeForum Node", source: "https://kylegoertzen242.github.io/friendcodeforum-node/", sourcePath: "/friendcodeforum-node/" },
+  { id: "node-base-node", name: "Node Base Node", source: "https://kylegoertzen242.github.io/node-base-node/", sourcePath: "/node-base-node/" },
+  { id: "page", name: "Kyle Goertzen Page", source: "https://kylegoertzen242.github.io/page/", sourcePath: "/page/" }
 ];
 
-const ALLOWED_ORIGINS = [...new Set(SITES.map(site => new URL(site.source).origin))];
+const SITE_ORIGINS = [...new Set(SITES.map(s => new URL(s.source).origin))];
+const DASHBOARD_ORIGINS = (process.env.DASHBOARD_ORIGINS || "")
+  .split(",").map(s => s.trim()).filter(Boolean);
+const ALLOWED_ORIGINS = new Set([...SITE_ORIGINS, ...DASHBOARD_ORIGINS]);
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SITES_DIR, { recursive: true });
+if (!fs.existsSync(PEERS_FILE)) fs.writeFileSync(PEERS_FILE, "[]");
+if (!fs.existsSync(NODE_ID_FILE)) fs.writeFileSync(NODE_ID_FILE, crypto.randomUUID());
+const NODE_ID = fs.readFileSync(NODE_ID_FILE, "utf8").trim();
+const startedAt = Date.now();
+const captureLocks = new Map();
+const forwardedSnapshots = new Set();
+const peerHealth = new Map();
 
-function initializeFile(file, initialValue) {
-  if (!fs.existsSync(file)) {
-    fs.writeFileSync(file, JSON.stringify(initialValue, null, 2));
+function normalizePublicUrl(value) {
+  if (!value) return "";
+  try {
+    const u = new URL(value);
+    if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) return "";
+    return u.origin;
+  } catch { return ""; }
+}
+function jsonRead(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; }
+}
+function jsonWrite(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
+  fs.renameSync(temp, file);
+}
+function getPeers() {
+  const peers = jsonRead(PEERS_FILE, []);
+  return Array.isArray(peers) ? peers.filter(p => p && typeof p.url === "string") : [];
+}
+function savePeers(peers) { jsonWrite(PEERS_FILE, peers.slice(0, MAX_PEERS)); }
+function siteConfig(id) { return SITES.find(s => s.id === id) || null; }
+function siteDir(id) {
+  if (!siteConfig(id)) throw new Error("Unknown site");
+  return path.join(SITES_DIR, id);
+}
+function activeSnapshot(id) {
+  const active = jsonRead(path.join(siteDir(id), "active.json"), null);
+  if (!active || typeof active.snapshotId !== "string") return null;
+  const dir = path.join(siteDir(id), "snapshots", active.snapshotId);
+  const manifest = jsonRead(path.join(dir, "manifest.json"), null);
+  return manifest ? { active, dir, manifest } : null;
+}
+function sha256(buffer) { return crypto.createHash("sha256").update(buffer).digest("hex"); }
+function safeRelativePath(input) {
+  let value = String(input || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!value) value = "index.html";
+  const parts = value.split("/");
+  if (parts.some(p => !p || p === "." || p === ".." || p.startsWith(".") || p.includes("\0"))) {
+    throw new Error("Unsafe file path");
+  }
+  return parts.join("/");
+}
+function mimeFor(file) {
+  const ext = path.extname(file).toLowerCase();
+  return ({
+    ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+    ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+    ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2",
+    ".ttf": "font/ttf", ".otf": "font/otf", ".mp4": "video/mp4",
+    ".webm": "video/webm", ".pdf": "application/pdf"
+  })[ext] || "application/octet-stream";
+}
+function sourceRelative(site, url) {
+  const base = new URL(site.source);
+  if (url.origin !== base.origin || !url.pathname.startsWith(site.sourcePath)) return null;
+  let rel;
+  try { rel = decodeURIComponent(url.pathname.slice(site.sourcePath.length)).replace(/^\/+/, ""); }
+  catch { return null; }
+  if (!rel || url.pathname.endsWith("/")) rel += "index.html";
+  try { return safeRelativePath(rel); } catch { return null; }
+}
+function localUrl(id, rel) {
+  return `/sites/${encodeURIComponent(id)}/${rel.split("/").map(encodeURIComponent).join("/")}`;
+}
+function rewriteHtml(html, site, id, currentUrl) {
+  return html.replace(/\b(href|src|poster|action|data-src)\s*=\s*(["'])(.*?)\2/gi, (all, attr, q, raw) => {
+    if (!raw || /^(#|data:|javascript:|mailto:|tel:|blob:)/i.test(raw)) return all;
+    try {
+      const u = new URL(raw, currentUrl);
+      const rel = sourceRelative(site, u);
+      return rel ? `${attr}=${q}${localUrl(id, rel)}${u.search}${u.hash}${q}` : all;
+    } catch { return all; }
+  });
+}
+function rewriteCss(css, site, id, currentUrl) {
+  return css.replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (all, q, raw) => {
+    if (!raw || /^(data:|javascript:|mailto:|tel:|blob:)/i.test(raw)) return all;
+    try {
+      const u = new URL(raw, currentUrl);
+      const rel = sourceRelative(site, u);
+      return rel ? `url("${localUrl(id, rel)}${u.search}${u.hash}")` : all;
+    } catch { return all; }
+  });
+}
+function extractRefs(buffer, mime) {
+  const body = buffer.toString("utf8");
+  const refs = [];
+  if (/html/i.test(mime)) {
+    const re = /\b(?:src|href|poster|data-src)\s*=\s*["']([^"'#]+)["']/gi;
+    let m; while ((m = re.exec(body))) refs.push(m[1]);
+  } else if (/css/i.test(mime)) {
+    const re = /url\(\s*["']?([^"')]+)["']?\s*\)/gi;
+    let m; while ((m = re.exec(body))) refs.push(m[1]);
+    const imp = /@import\s+(?:url\()?["']([^"']+)["']/gi;
+    while ((m = imp.exec(body))) refs.push(m[1]);
+  }
+  return refs;
+}
+async function fetchAllowed(site, initialUrl) {
+  let current = new URL(initialUrl);
+  for (let i = 0; i <= 4; i++) {
+    if (!sourceRelative(site, current)) throw new Error("Redirect outside approved website path");
+    const response = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { "User-Agent": "FriendCodeForum-Replica/4.0" }
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const loc = response.headers.get("location");
+      if (!loc) throw new Error("Redirect without a location");
+      current = new URL(loc, current);
+      continue;
+    }
+    if (!response.ok) throw new Error(`Source returned HTTP ${response.status}`);
+    const mime = response.headers.get("content-type") || "application/octet-stream";
+    if (!/^(text\/|application\/(javascript|json|xml|wasm)|image\/|font\/|audio\/|video\/)/i.test(mime)) {
+      throw new Error(`Unsupported content type: ${mime}`);
+    }
+    const declared = Number(response.headers.get("content-length") || 0);
+    if (declared > MAX_FILE_BYTES) throw new Error("File exceeds size limit");
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > MAX_FILE_BYTES) throw new Error("File exceeds size limit");
+    return { url: current, mime, buffer };
+  }
+  throw new Error("Too many redirects");
+}
+
+async function pushSnapshotToPeer(peer, siteId, manifest, snapshotDir) {
+  if (!NETWORK_SECRET) throw new Error("NETWORK_SECRET is not configured");
+  const fullManifest = { ...manifest, files: manifest.files };
+  let batch = [], batchSize = 0;
+  async function send(files) {
+    if (!files.length) return;
+    const response = await fetch(`${peer.url}/api/site-sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Network-Secret": NETWORK_SECRET },
+      body: JSON.stringify({ siteId, manifest: fullManifest, files, sourceUrl: PUBLIC_URL || null }),
+      signal: AbortSignal.timeout(PEER_TIMEOUT_MS)
+    });
+    if (!response.ok) throw new Error(`${peer.url} returned HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  }
+  for (const record of manifest.files) {
+    const filePath = path.join(snapshotDir, record.path);
+    const data = fs.readFileSync(filePath);
+    const item = {
+      path: record.path, mime: record.mime, sha256: record.sha256,
+      contentBase64: data.toString("base64")
+    };
+    const size = Buffer.byteLength(item.contentBase64);
+    if (batch.length && batchSize + size > SYNC_BATCH_BYTES) {
+      await send(batch); batch = []; batchSize = 0;
+    }
+    batch.push(item); batchSize += size;
+    if (size > SYNC_BATCH_BYTES) { await send(batch); batch = []; batchSize = 0; }
+  }
+  if (batch.length) await send(batch);
+}
+async function broadcastSnapshot(siteId, manifest, snapshotDir, excludedUrl = null) {
+  const peers = getPeers().filter(p => p.url !== excludedUrl);
+  const results = await Promise.allSettled(peers.map(p => pushSnapshotToPeer(p, siteId, manifest, snapshotDir)));
+  results.forEach((r, i) => {
+    if (r.status === "rejected") console.warn(`[peer:${peers[i].url}] replication failed: ${r.reason.message}`);
+  });
+}
+async function pushAllActiveSnapshots(peer) {
+  for (const site of SITES) {
+    const current = activeSnapshot(site.id);
+    if (!current) continue;
+    try { await pushSnapshotToPeer(peer, site.id, current.manifest, current.dir); }
+    catch (e) { console.warn(`[peer:${peer.url}] initial snapshot sync ${site.id} failed: ${e.message}`); }
+  }
+}
+async function captureSite(id) {
+  if (captureLocks.has(id)) return captureLocks.get(id);
+  const job = (async () => {
+    const site = siteConfig(id);
+    if (!site) throw new Error("Unknown website");
+    const snapshotId = crypto.randomUUID();
+    const snapshotDir = path.join(siteDir(id), "snapshots", snapshotId);
+    fs.mkdirSync(snapshotDir, { recursive: true });
+    const queue = [new URL(site.source)];
+    const visited = new Set(), records = [];
+    let totalBytes = 0;
+    while (queue.length && records.length < MAX_FILES) {
+      const requested = queue.shift();
+      const key = requested.href.split("#")[0];
+      if (visited.has(key)) continue;
+      visited.add(key);
+      const relative = sourceRelative(site, requested);
+      if (!relative) continue;
+      try {
+        const result = await fetchAllowed(site, requested);
+        const mime = result.mime.split(";")[0].trim().toLowerCase();
+        let buffer = result.buffer;
+        if (mime === "text/html") buffer = Buffer.from(rewriteHtml(buffer.toString("utf8"), site, id, result.url));
+        else if (mime === "text/css") buffer = Buffer.from(rewriteCss(buffer.toString("utf8"), site, id, result.url));
+        totalBytes += buffer.length;
+        if (totalBytes > MAX_SITE_BYTES) throw new Error("Website snapshot size limit reached");
+        const destination = path.join(snapshotDir, relative);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.writeFileSync(destination, buffer);
+        records.push({ path: relative, mime, size: buffer.length, sha256: sha256(buffer) });
+        for (const ref of extractRefs(result.buffer, result.mime)) {
+          try {
+            const next = new URL(ref, result.url); next.hash = "";
+            if (sourceRelative(site, next) && !visited.has(next.href)) queue.push(next);
+          } catch {}
+        }
+      } catch (e) { console.warn(`[capture:${id}] ${requested.href}: ${e.message}`); }
+    }
+    if (!records.some(r => r.path === "index.html")) {
+      fs.rmSync(snapshotDir, { recursive: true, force: true });
+      throw new Error("The website index could not be captured; previous replica retained");
+    }
+    const manifest = {
+      siteId: id, siteName: site.name, source: site.source, snapshotId,
+      nodeId: NODE_ID, createdAt: new Date().toISOString(),
+      files: records, fileCount: records.length, totalBytes,
+      crawlLimitReached: queue.length > 0
+    };
+    jsonWrite(path.join(snapshotDir, "manifest.json"), manifest);
+    jsonWrite(path.join(siteDir(id), "active.json"), { snapshotId, updatedAt: manifest.createdAt });
+    broadcastSnapshot(id, manifest, snapshotDir).catch(e => console.error("Snapshot broadcast:", e.message));
+    return manifest;
+  })();
+  captureLocks.set(id, job);
+  try { return await job; } finally { captureLocks.delete(id); }
+}
+
+function requireSecret(req, res, next) {
+  if (!NETWORK_SECRET) return res.status(503).json({ error: "NETWORK_SECRET is not configured on this node" });
+  const supplied = req.get("X-Network-Secret") || "";
+  const a = Buffer.from(supplied), b = Buffer.from(NETWORK_SECRET);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: "Invalid network secret" });
+  }
+  next();
+}
+function validatePeerUrl(value) {
+  let u;
+  try { u = new URL(value); } catch { throw new Error("Invalid peer URL"); }
+  if (u.protocol !== "https:" || u.username || u.password || u.pathname !== "/" || u.search || u.hash) {
+    throw new Error("Peer URL must be a clean HTTPS origin, such as https://node.example.com");
+  }
+  if (PUBLIC_URL && u.origin === PUBLIC_URL) throw new Error("A node cannot register itself as a peer");
+  return u.origin;
+}
+function addPeer(name, url) {
+  const peers = getPeers();
+  const existing = peers.find(p => p.url === url);
+  if (existing) return { peer: existing, added: false };
+  if (peers.length >= MAX_PEERS) throw new Error("Peer limit reached");
+  const peer = { id: crypto.randomUUID(), name: name.slice(0, 80), url, addedAt: new Date().toISOString() };
+  peers.push(peer); savePeers(peers);
+  return { peer, added: true };
+}
+async function checkPeer(peer) {
+  const started = Date.now();
+  try {
+    const response = await fetch(`${peer.url}/api/health`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    peerHealth.set(peer.url, { online: true, latencyMs: Date.now() - started, nodeId: data.nodeId || null, checkedAt: new Date().toISOString() });
+  } catch (e) {
+    peerHealth.set(peer.url, { online: false, error: e.message, checkedAt: new Date().toISOString() });
   }
 }
 
-initializeFile(PEERS_FILE, []);
-initializeFile(POSTS_FILE, []);
-
-if (!fs.existsSync(NODE_ID_FILE)) {
-  fs.writeFileSync(NODE_ID_FILE, crypto.randomUUID());
-}
-
-const NODE_ID = fs.readFileSync(NODE_ID_FILE, "utf8").trim();
-const startedAt = Date.now();
-
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "8mb" }));
-
-// ---------------------------------------------------------------------------
-// CORS
-// ---------------------------------------------------------------------------
-
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+  if (origin && (ALLOWED_ORIGINS.has(origin) || (process.env.ALLOW_ANY_DASHBOARD_ORIGIN === "true"))) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
   }
-
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET, POST, DELETE, OPTIONS"
-  );
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, X-Network-Secret"
-  );
-
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Network-Secret");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 
-// ---------------------------------------------------------------------------
-// Rate limiting
-// ---------------------------------------------------------------------------
-
-const requestCounts = new Map();
-
-function rateLimit(req, res, next) {
-  const key = req.ip || "unknown";
-  const now = Date.now();
-  let entry = requestCounts.get(key);
-
-  if (!entry || now - entry.time > 60000) {
-    entry = { time: now, count: 0 };
-    requestCounts.set(key, entry);
-  }
-
-  entry.count += 1;
-  if (entry.count > 30) {
-    return res.status(429).json({ error: "Too many requests. Try again later." });
-  }
-  next();
-}
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, entry] of requestCounts) {
-    if (now - entry.time > 120000) requestCounts.delete(ip);
-  }
-}, 60000).unref();
-
-// ---------------------------------------------------------------------------
-// Network authentication
-// ---------------------------------------------------------------------------
-
-function requireNetworkSecret(req, res, next) {
-  if (!NETWORK_SECRET) {
-    return res.status(503).json({
-      error: "Network authentication is not configured on this node"
-    });
-  }
-
-  const supplied = req.get("X-Network-Secret") || "";
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(NETWORK_SECRET);
-
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: "Invalid network credentials" });
-  }
-
-  next();
-}
-
-// ---------------------------------------------------------------------------
-// JSON and filesystem helpers
-// ---------------------------------------------------------------------------
-
-function readJSON(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJSON(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = file + ".tmp";
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2));
-  fs.renameSync(temp, file);
-}
-
-function getPeers() {
-  const value = readJSON(PEERS_FILE, []);
-  return Array.isArray(value) ? value : [];
-}
-
-function getPosts() {
-  const value = readJSON(POSTS_FILE, []);
-  return Array.isArray(value) ? value : [];
-}
-
-function savePeers(peers) {
-  writeJSON(PEERS_FILE, peers.slice(0, MAX_PEERS));
-}
-
-function savePosts(posts) {
-  writeJSON(POSTS_FILE, posts.slice(-MAX_POSTS));
-}
-
-function siteConfig(siteId) {
-  return SITES.find(site => site.id === siteId) || null;
-}
-
-function siteDirectory(siteId) {
-  if (!siteConfig(siteId)) throw new Error("Unknown site");
-  return path.join(SITES_DIR, siteId);
-}
-
-function safeRelativePath(input) {
-  let value = String(input || "").replace(/\\/g, "/");
-  value = value.replace(/^\/+/, "");
-  if (!value) value = "index.html";
-
-  const parts = value.split("/");
-  if (
-    parts.some(part =>
-      !part || part === "." || part === ".." ||
-      part.includes("\0") || part.startsWith(".")
-    )
-  ) {
-    throw new Error("Unsafe file path");
-  }
-
-  return parts.join("/");
-}
-
-function sha256(buffer) {
-  return crypto.createHash("sha256").update(buffer).digest("hex");
-}
-
-function readManifest(siteId) {
-  return readJSON(
-    path.join(siteDirectory(siteId), "manifest.json"),
-    null
-  );
-}
-
-function writeManifest(siteId, manifest) {
-  writeJSON(path.join(siteDirectory(siteId), "manifest.json"), manifest);
-}
-
-function fileMime(filePath) {
-  const ext = path.extname(filePath).toLowerCase();
-  const types = {
-    ".html": "text/html; charset=utf-8",
-    ".htm": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".mjs": "text/javascript; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".xml": "application/xml; charset=utf-8",
-    ".txt": "text/plain; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".ico": "image/x-icon",
-    ".woff": "font/woff",
-    ".woff2": "font/woff2",
-    ".ttf": "font/ttf",
-    ".otf": "font/otf",
-    ".mp4": "video/mp4",
-    ".webm": "video/webm",
-    ".pdf": "application/pdf"
-  };
-  return types[ext] || "application/octet-stream";
-}
-
-function isAllowedContentType(contentType) {
-  return /^(text\/|application\/(javascript|json|xml|wasm)|image\/|font\/|audio\/|video\/)/i
-    .test(contentType || "");
-}
-
-function sourcePathFor(site, url) {
-  const base = new URL(site.source);
-  if (url.origin !== base.origin) return null;
-
-  const prefix = site.sourcePath;
-  if (!url.pathname.startsWith(prefix)) return null;
-
-  let relative = url.pathname.slice(prefix.length);
-  relative = decodeURIComponent(relative).replace(/^\/+/, "");
-  if (!relative || url.pathname.endsWith("/")) relative += "index.html";
-
-  try {
-    return safeRelativePath(relative);
-  } catch {
-    return null;
-  }
-}
-
-function localSiteURL(siteId, relativePath) {
-  return `/sites/${encodeURIComponent(siteId)}/${relativePath
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}`;
-}
-
-function rewriteHtml(html, site, siteId, currentUrl) {
-  const rewrite = raw => {
-    if (
-      !raw ||
-      raw.startsWith("#") ||
-      /^(data:|javascript:|mailto:|tel:|blob:)/i.test(raw)
-    ) return raw;
-
-    try {
-      const target = new URL(raw, currentUrl);
-      const rel = sourcePathFor(site, target);
-      if (!rel) return raw;
-      return localSiteURL(siteId, rel) + target.search + target.hash;
-    } catch {
-      return raw;
-    }
-  };
-
-  return html.replace(
-    /\b(href|src|poster|action|data-src)\s*=\s*(["'])(.*?)\2/gi,
-    (whole, attr, quote, value) =>
-      `${attr}=${quote}${rewrite(value)}${quote}`
-  );
-}
-
-function rewriteCss(css, site, siteId, currentUrl) {
-  return css.replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, (whole, quote, value) => {
-    if (/^(data:|https?:\/\/|\/\/|#)/i.test(value)) {
-      try {
-        const target = new URL(value, currentUrl);
-        const rel = sourcePathFor(site, target);
-        if (rel) return `url("${localSiteURL(siteId, rel)}")`;
-      } catch {}
-      return whole;
-    }
-
-    try {
-      const target = new URL(value, currentUrl);
-      const rel = sourcePathFor(site, target);
-      return rel ? `url("${localSiteURL(siteId, rel)}")` : whole;
-    } catch {
-      return whole;
-    }
-  });
-}
-
-function extractReferences(content, mime, currentUrl) {
-  const text = content.toString("utf8");
-  const refs = [];
-
-  if (/text\/html/i.test(mime)) {
-    const re = /\b(?:src|href|poster|data-src)\s*=\s*["']([^"'#]+)["']/gi;
-    let match;
-    while ((match = re.exec(text)) !== null) refs.push(match[1]);
-  } else if (/text\/css/i.test(mime)) {
-    const re = /url\(\s*["']?([^"')]+)["']?\s*\)/gi;
-    let match;
-    while ((match = re.exec(text)) !== null) refs.push(match[1]);
-    const imports = /@import\s+(?:url\()?["']([^"']+)["']/gi;
-    while ((match = imports.exec(text)) !== null) refs.push(match[1]);
-  }
-
-  return refs;
-}
-
-// ---------------------------------------------------------------------------
-// Fetch one resource safely. Redirects are followed only within the same
-// allowlisted origin and the configured website path.
-// ---------------------------------------------------------------------------
-
-async function fetchAllowedResource(site, initialUrl) {
-  let current = new URL(initialUrl);
-  const base = new URL(site.source);
-
-  for (let redirects = 0; redirects <= 4; redirects++) {
-    if (current.origin !== base.origin || !sourcePathFor(site, current)) {
-      throw new Error("URL is outside this site's approved source path");
-    }
-
-    const response = await fetch(current, {
-      method: "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(SITE_FETCH_TIMEOUT_MS),
-      headers: { "User-Agent": "FriendCodeForum-Replica/3.0" }
-    });
-
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get("location");
-      if (!location) throw new Error("Redirect without location");
-      current = new URL(location, current);
-      continue;
-    }
-
-    if (!response.ok) {
-      throw new Error(`Source returned HTTP ${response.status}`);
-    }
-
-    const mime = response.headers.get("content-type") || "application/octet-stream";
-    if (!isAllowedContentType(mime)) {
-      throw new Error(`Unsupported content type: ${mime}`);
-    }
-
-    const declaredLength = Number(response.headers.get("content-length") || 0);
-    if (declaredLength > MAX_FILE_BYTES) throw new Error("File exceeds size limit");
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MAX_FILE_BYTES) throw new Error("File exceeds size limit");
-
-    return { url: current, mime, buffer };
-  }
-
-  throw new Error("Too many redirects");
-}
-
-// ---------------------------------------------------------------------------
-// Website snapshot crawler
-// ---------------------------------------------------------------------------
-
-async function captureSite(siteId) {
-  const site = siteConfig(siteId);
-  if (!site) throw new Error("Unknown website");
-
-  const snapshotId = crypto.randomUUID();
-  const queue = [new URL(site.source)];
-  const visited = new Set();
-  const records = [];
-  let totalBytes = 0;
-  const siteDir = siteDirectory(siteId);
-  const snapshotDir = path.join(siteDir, "snapshots", snapshotId);
-  fs.mkdirSync(snapshotDir, { recursive: true });
-
-  while (queue.length && records.length < MAX_SITE_FILES) {
-    const requested = queue.shift();
-    const normalized = requested.href.split("#")[0];
-    if (visited.has(normalized)) continue;
-    visited.add(normalized);
-
-    const relative = sourcePathFor(site, requested);
-    if (!relative) continue;
-
-    try {
-      const result = await fetchAllowedResource(site, requested);
-      let buffer = result.buffer;
-      const mime = result.mime.split(";")[0].trim().toLowerCase();
-
-      if (/text\/html/i.test(mime)) {
-        buffer = Buffer.from(
-          rewriteHtml(buffer.toString("utf8"), site, siteId, result.url),
-          "utf8"
-        );
-      } else if (/text\/css/i.test(mime)) {
-        buffer = Buffer.from(
-          rewriteCss(buffer.toString("utf8"), site, siteId, result.url),
-          "utf8"
-        );
-      }
-
-      totalBytes += buffer.length;
-      if (totalBytes > MAX_SITE_BYTES) throw new Error("Site snapshot size limit reached");
-
-      const destination = path.join(snapshotDir, relative);
-      fs.mkdirSync(path.dirname(destination), { recursive: true });
-      fs.writeFileSync(destination, buffer);
-
-      records.push({
-        path: relative,
-        mime,
-        size: buffer.length,
-        sha256: sha256(buffer)
-      });
-
-      for (const ref of extractReferences(result.buffer, result.mime, result.url)) {
-        try {
-          const next = new URL(ref, result.url);
-          next.hash = "";
-          if (sourcePathFor(site, next) && !visited.has(next.href)) {
-            queue.push(next);
-          }
-        } catch {}
-      }
-    } catch (error) {
-      console.warn(`[replica:${siteId}] ${requested.href}: ${error.message}`);
-    }
-  }
-
-  if (!records.length) {
-    fs.rmSync(snapshotDir, { recursive: true, force: true });
-    throw new Error("No website files could be captured");
-  }
-
-  const manifest = {
-    siteId,
-    siteName: site.name,
-    source: site.source,
-    snapshotId,
-    nodeId: NODE_ID,
-    createdAt: new Date().toISOString(),
-    files: records,
-    fileCount: records.length,
-    totalBytes,
-    complete: queue.length === 0
-  };
-
-  writeJSON(path.join(snapshotDir, "manifest.json"), manifest);
-  writeManifest(siteId, manifest);
-
-  // Publish the new snapshot as the active local copy.
-  writeJSON(path.join(siteDir, "active.json"), {
-    snapshotId,
-    updatedAt: manifest.createdAt
-  });
-
-  broadcastSnapshot(siteId, manifest, snapshotDir).catch(console.error);
-  return manifest;
-}
-
-// ---------------------------------------------------------------------------
-// Snapshot replication. Files are sent in small authenticated batches.
-// ---------------------------------------------------------------------------
-
-async function broadcastSnapshot(siteId, manifest, snapshotDir) {
-  if (!NETWORK_SECRET) return;
-
-  const peers = getPeers();
-  if (!peers.length) return;
-
-  let batch = [];
-  let batchBytes = 0;
-
-  async function sendBatch(files) {
-    if (!files.length) return;
-
-    const payload = {
-      siteId,
-      manifest: {
-        ...manifest,
-        files: files.map(file => ({
-          path: file.path,
-          mime: file.mime,
-          size: file.size,
-          sha256: file.sha256
-        }))
-      },
-      files
-    };
-
-    await Promise.allSettled(peers.map(async peer => {
-      try {
-        const response = await fetch(`${peer.url}/api/site-sync`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Network-Secret": NETWORK_SECRET
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(20000),
-          redirect: "error"
-        });
-        if (!response.ok) {
-          console.warn(`Site replication to ${peer.name} failed: HTTP ${response.status}`);
-        }
-      } catch (error) {
-        console.warn(`Site replication to ${peer.name} failed: ${error.message}`);
-      }
-    }));
-  }
-
-  for (const record of manifest.files) {
-    const fullPath = path.join(snapshotDir, record.path);
-    const data = fs.readFileSync(fullPath);
-    const item = {
-      path: record.path,
-      mime: record.mime,
-      sha256: record.sha256,
-      contentBase64: data.toString("base64")
-    };
-    const size = Buffer.byteLength(item.contentBase64, "utf8");
-
-    if (batch.length && batchBytes + size > SITE_SYNC_CHUNK_BYTES) {
-      await sendBatch(batch);
-      batch = [];
-      batchBytes = 0;
-    }
-
-    batch.push(item);
-    batchBytes += size;
-  }
-
-  if (batch.length) await sendBatch(batch);
-}
-
-// ---------------------------------------------------------------------------
-// Post validation and synchronization (preserved)
-// ---------------------------------------------------------------------------
-
-function validPost(post) {
-  return Boolean(
-    post &&
-    typeof post.id === "string" && post.id.length <= 100 &&
-    typeof post.content === "string" &&
-    post.content.trim().length > 0 && post.content.length <= 5000 &&
-    typeof post.author === "string" && post.author.length <= 100 &&
-    typeof post.originNode === "string" && post.originNode.length <= 100 &&
-    typeof post.createdAt === "string" &&
-    Number.isFinite(Date.parse(post.createdAt))
-  );
-}
-
-function mergePosts(incoming) {
-  const existing = getPosts();
-  const ids = new Set(existing.map(post => post.id));
-  const added = [];
-
-  for (const post of incoming) {
-    if (!validPost(post) || ids.has(post.id)) continue;
-    ids.add(post.id);
-    added.push(post);
-  }
-
-  if (added.length) savePosts([...existing, ...added]);
-  return added;
-}
-
-async function broadcastPosts(posts, hops = 0, excludedUrl = null) {
-  if (!NETWORK_SECRET || hops >= MAX_SYNC_HOPS) return;
-
-  await Promise.allSettled(
-    getPeers()
-      .filter(peer => peer.url !== excludedUrl)
-      .map(async peer => {
-        try {
-          const response = await fetch(`${peer.url}/api/sync`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Network-Secret": NETWORK_SECRET
-            },
-            body: JSON.stringify({
-              posts,
-              hops: hops + 1,
-              sourceUrl: PUBLIC_URL || null
-            }),
-            signal: AbortSignal.timeout(7000),
-            redirect: "error"
-          });
-          if (!response.ok) {
-            console.warn(`Peer ${peer.name} returned ${response.status}`);
-          }
-        } catch (error) {
-          console.warn(`Could not reach peer ${peer.name}: ${error.message}`);
-        }
-      })
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Health and node status
-// ---------------------------------------------------------------------------
-
-app.get("/api/health", (req, res) => {
-  res.json({
-    status: "online",
-    service: "FriendCodeForum Distributed Node",
-    nodeId: NODE_ID,
-    version: "3.0.0",
-    timestamp: new Date().toISOString()
-  });
+app.get("/", (req, res) => {
+  const dashboard = path.join(__dirname, "index.html");
+  if (fs.existsSync(dashboard)) return res.sendFile(dashboard);
+  res.json({ service: "FriendCodeForum Distributed Website Node", dashboard: "Deploy index.html with this server or use the GitHub Pages dashboard." });
 });
-
+app.get("/api/health", (req, res) => res.json({
+  status: "online", service: "FriendCodeForum Distributed Website Node",
+  nodeId: NODE_ID, version: "4.0.0", timestamp: new Date().toISOString()
+}));
 app.get("/api/status", (req, res) => {
-  const manifests = SITES.map(site => {
-    const manifest = readManifest(site.id);
+  const sites = SITES.map(site => {
+    const current = activeSnapshot(site.id);
     return {
-      id: site.id,
-      name: site.name,
-      source: site.source,
-      hosted: Boolean(manifest),
-      snapshotId: manifest?.snapshotId || null,
-      files: manifest?.fileCount || 0,
-      lastSnapshot: manifest?.createdAt || null
+      id: site.id, name: site.name, source: site.source,
+      hosted: Boolean(current), files: current?.manifest.fileCount || 0,
+      snapshotId: current?.manifest.snapshotId || null,
+      lastSnapshot: current?.manifest.createdAt || null,
+      localUrl: `/sites/${site.id}/`
     };
   });
-
   res.json({
-    name: "FriendCodeForum Distributed Website Node",
-    id: NODE_ID,
-    url: PUBLIC_URL || null,
-    status: "online",
-    version: "3.0.0",
-    decentralized: true,
-    websiteReplication: true,
-    uptime: Math.floor((Date.now() - startedAt) / 1000),
-    peers: getPeers().length,
-    posts: getPosts().length,
-    sites: manifests,
-    networkAuthenticated: Boolean(NETWORK_SECRET),
+    name: "FriendCodeForum Distributed Website Node", id: NODE_ID, url: PUBLIC_URL || null,
+    status: "online", version: "4.0.0", uptime: Math.floor((Date.now() - startedAt) / 1000),
+    peers: getPeers().length, onlinePeers: [...peerHealth.values()].filter(p => p.online).length,
+    sites, networkAuthenticated: Boolean(NETWORK_SECRET), websiteReplication: true,
     timestamp: new Date().toISOString()
   });
 });
-
-// ---------------------------------------------------------------------------
-// Peer management (preserved)
-// ---------------------------------------------------------------------------
-
-app.get("/api/peers", (req, res) => {
-  res.json({ nodeId: NODE_ID, peers: getPeers() });
-});
-
-app.post("/api/peers", requireNetworkSecret, (req, res) => {
-  const { name, url } = req.body || {};
-
-  if (
-    typeof name !== "string" || !name.trim() || name.length > 80 ||
-    typeof url !== "string" || url.length > 300
-  ) {
-    return res.status(400).json({ error: "Valid peer name and URL required" });
-  }
-
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return res.status(400).json({ error: "Invalid peer URL" });
-  }
-
-  if (
-    parsed.protocol !== "https:" ||
-    parsed.username || parsed.password || parsed.search || parsed.hash ||
-    parsed.pathname !== "/" ||
-    parsed.port && !/^\d+$/.test(parsed.port)
-  ) {
-    return res.status(400).json({ error: "Peer must use a clean HTTPS origin" });
-  }
-
-  const peerURL = parsed.origin;
-  if (peerURL === PUBLIC_URL) {
-    return res.status(400).json({ error: "Cannot register this node as its own peer" });
-  }
-
-  const peers = getPeers();
-  if (peers.some(peer => peer.url === peerURL)) {
-    return res.status(409).json({ error: "Peer already registered" });
-  }
-  if (peers.length >= MAX_PEERS) {
-    return res.status(400).json({ error: "Peer limit reached" });
-  }
-
-  const peer = {
-    id: crypto.randomUUID(),
-    name: name.trim(),
-    url: peerURL,
-    registeredAt: new Date().toISOString()
-  };
-
-  peers.push(peer);
-  savePeers(peers);
-  res.status(201).json({ success: true, peer });
-});
-
-app.delete("/api/peers/:id", requireNetworkSecret, (req, res) => {
-  const peers = getPeers();
-  const updated = peers.filter(peer => peer.id !== req.params.id);
-
-  if (updated.length === peers.length) {
-    return res.status(404).json({ error: "Peer not found" });
-  }
-
-  savePeers(updated);
-  res.json({ success: true });
-});
-
-// ---------------------------------------------------------------------------
-// Website registry, capture, and replica status
-// ---------------------------------------------------------------------------
-
-app.get("/api/sites", (req, res) => {
-  res.json({
-    nodeId: NODE_ID,
-    sites: SITES.map(site => {
-      const manifest = readManifest(site.id);
-      const active = readJSON(path.join(siteDirectory(site.id), "active.json"), null);
-      return {
-        id: site.id,
-        name: site.name,
-        source: site.source,
-        hosted: Boolean(manifest),
-        snapshotId: active?.snapshotId || null,
-        files: manifest?.fileCount || 0,
-        totalBytes: manifest?.totalBytes || 0,
-        lastSnapshot: manifest?.createdAt || null
-      };
-    })
-  });
-});
-
+app.get("/api/sites", (req, res) => res.json({
+  nodeId: NODE_ID, sites: SITES.map(site => {
+    const current = activeSnapshot(site.id);
+    return {
+      id: site.id, name: site.name, source: site.source, hosted: Boolean(current),
+      files: current?.manifest.fileCount || 0, totalBytes: current?.manifest.totalBytes || 0,
+      snapshotId: current?.manifest.snapshotId || null, lastSnapshot: current?.manifest.createdAt || null,
+      localUrl: `/sites/${site.id}/`
+    };
+  })
+}));
 app.get("/api/sites/:id/status", (req, res) => {
   const site = siteConfig(req.params.id);
   if (!site) return res.status(404).json({ error: "Unknown website" });
-
-  const manifest = readManifest(site.id);
-  const active = readJSON(path.join(siteDirectory(site.id), "active.json"), null);
-
+  const current = activeSnapshot(site.id);
   res.json({
-    id: site.id,
-    name: site.name,
-    source: site.source,
-    hosted: Boolean(manifest),
-    snapshotId: active?.snapshotId || null,
-    manifest: manifest || null,
+    id: site.id, name: site.name, source: site.source,
+    hosted: Boolean(current), manifest: current?.manifest || null,
     localUrl: `/sites/${site.id}/`
   });
 });
-
-app.post(
-  "/api/sites/:id/replicate",
-  requireNetworkSecret,
-  rateLimit,
-  async (req, res) => {
-    try {
-      const manifest = await captureSite(req.params.id);
-      res.status(201).json({
-        success: true,
-        nodeId: NODE_ID,
-        site: req.params.id,
-        manifest
-      });
-    } catch (error) {
-      res.status(502).json({ error: error.message });
-    }
-  }
-);
-
-// ---------------------------------------------------------------------------
-// Receive replicated website files from trusted peers.
-// The sender's manifest file list is chunk-local; active snapshot metadata
-// is updated after every valid chunk. Hashes are verified before writing.
-// ---------------------------------------------------------------------------
-
-app.post("/api/site-sync", requireNetworkSecret, async (req, res) => {
+app.post("/api/sites/:id/replicate", requireSecret, async (req, res) => {
   try {
-    const { siteId, manifest, files } = req.body || {};
-    if (!siteConfig(siteId) || !manifest || !Array.isArray(files) || files.length > 100) {
-      return res.status(400).json({ error: "Invalid site synchronization payload" });
-    }
+    const manifest = await captureSite(req.params.id);
+    res.status(201).json({ success: true, nodeId: NODE_ID, site: req.params.id, manifest });
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
+app.get("/api/replication/status", (req, res) => res.json({
+  nodeId: NODE_ID, refreshIntervalMs: REFRESH_MS,
+  sites: SITES.map(site => {
+    const current = activeSnapshot(site.id);
+    return {
+      id: site.id, source: site.source, hasReplica: Boolean(current),
+      snapshotId: current?.manifest.snapshotId || null,
+      lastSnapshot: current?.manifest.createdAt || null,
+      files: current?.manifest.fileCount || 0, localUrl: `/sites/${site.id}/`
+    };
+  })
+}));
 
-    if (
-      typeof manifest.snapshotId !== "string" ||
-      manifest.snapshotId.length > 100 ||
-      manifest.siteId !== siteId
-    ) {
-      return res.status(400).json({ error: "Invalid snapshot metadata" });
+app.get("/api/peers", (req, res) => res.json({
+  nodeId: NODE_ID,
+  peers: getPeers().map(p => ({ ...p, health: peerHealth.get(p.url) || { online: null, checkedAt: null } }))
+}));
+app.post("/api/peers", requireSecret, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    if (!name || name.length > 80) return res.status(400).json({ error: "A peer name (1–80 characters) is required" });
+    const url = validatePeerUrl(req.body?.url || "");
+    const result = addPeer(name, url);
+    if (result.added) {
+      // Establish the reverse connection and exchange existing snapshots.
+      fetch(`${url}/api/peer-handshake`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Network-Secret": NETWORK_SECRET },
+        body: JSON.stringify({ name: process.env.NODE_NAME || "FriendCodeForum Node", url: PUBLIC_URL }),
+        signal: AbortSignal.timeout(PEER_TIMEOUT_MS)
+      }).then(async r => {
+        if (!r.ok) throw new Error(`Handshake HTTP ${r.status}`);
+        await pushAllActiveSnapshots(result.peer);
+      }).catch(e => console.warn(`[peer:${url}] handshake/snapshot exchange: ${e.message}`));
     }
+    res.status(result.added ? 201 : 200).json({ success: true, added: result.added, peer: result.peer, message: result.added ? "Peer saved; connection and snapshot exchange started." : "Peer already registered." });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post("/api/peer-handshake", requireSecret, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 80) : "FriendCodeForum peer";
+    const url = validatePeerUrl(req.body?.url || "");
+    const result = addPeer(name, url);
+    res.json({ success: true, nodeId: NODE_ID, added: result.added });
+    if (result.added) {
+      const peer = result.peer;
+      pushAllActiveSnapshots(peer).catch(e => console.warn("Peer initial sync:", e.message));
+    }
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.delete("/api/peers/:id", requireSecret, (req, res) => {
+  const peers = getPeers();
+  const updated = peers.filter(p => p.id !== req.params.id);
+  if (updated.length === peers.length) return res.status(404).json({ error: "Peer not found" });
+  savePeers(updated);
+  res.json({ success: true });
+});
+app.post("/api/peers/check", requireSecret, async (req, res) => {
+  const peers = getPeers();
+  await Promise.all(peers.map(checkPeer));
+  res.json({ success: true, peers: peers.map(p => ({ ...p, health: peerHealth.get(p.url) })) });
+});
 
-    const siteDir = siteDirectory(siteId);
-    const snapshotDir = path.join(siteDir, "snapshots", manifest.snapshotId);
+// Trusted peers send snapshot batches here. A replica only becomes active after
+// every file listed in the complete manifest has arrived and passed SHA-256.
+app.post("/api/site-sync", requireSecret, async (req, res) => {
+  try {
+    const { siteId, manifest, files, sourceUrl = null } = req.body || {};
+    const site = siteConfig(siteId);
+    if (!site || !manifest || manifest.siteId !== siteId || manifest.source !== site.source ||
+        typeof manifest.snapshotId !== "string" || !/^[a-zA-Z0-9-]{1,100}$/.test(manifest.snapshotId) ||
+        !Array.isArray(manifest.files) || manifest.files.length < 1 || manifest.files.length > MAX_FILES ||
+        !Array.isArray(files) || files.length > 100) {
+      return res.status(400).json({ error: "Invalid snapshot synchronization manifest" });
+    }
+    const declared = new Map();
+    let expectedBytes = 0;
+    for (const f of manifest.files) {
+      const rel = safeRelativePath(f.path);
+      if (typeof f.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(f.sha256) ||
+          !Number.isInteger(f.size) || f.size < 0 || f.size > MAX_FILE_BYTES) {
+        return res.status(400).json({ error: "Invalid file metadata in manifest" });
+      }
+      expectedBytes += f.size;
+      declared.set(rel, f);
+    }
+    if (expectedBytes > MAX_SITE_BYTES) return res.status(413).json({ error: "Snapshot exceeds site size limit" });
+    const snapshotDir = path.join(siteDir(siteId), "snapshots", manifest.snapshotId);
     fs.mkdirSync(snapshotDir, { recursive: true });
-
     let received = 0;
     for (const file of files) {
-      if (
-        !file || typeof file.path !== "string" ||
-        typeof file.contentBase64 !== "string" ||
-        typeof file.sha256 !== "string" ||
-        file.contentBase64.length > Math.ceil(MAX_FILE_BYTES * 1.4)
-      ) {
-        return res.status(400).json({ error: "Invalid replicated file" });
+      const rel = safeRelativePath(file?.path);
+      const expected = declared.get(rel);
+      if (!expected || typeof file.contentBase64 !== "string" ||
+          file.contentBase64.length > Math.ceil(MAX_FILE_BYTES * 1.4)) {
+        return res.status(400).json({ error: `Unexpected or invalid file: ${rel}` });
       }
-
-      const relative = safeRelativePath(file.path);
       const buffer = Buffer.from(file.contentBase64, "base64");
-
-      if (buffer.length > MAX_FILE_BYTES || sha256(buffer) !== file.sha256) {
-        return res.status(400).json({ error: `Hash or size verification failed: ${relative}` });
+      if (buffer.length !== expected.size || sha256(buffer) !== expected.sha256) {
+        return res.status(400).json({ error: `File integrity check failed: ${rel}` });
       }
-
-      const destination = path.join(snapshotDir, relative);
+      const destination = path.join(snapshotDir, rel);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
       fs.writeFileSync(destination, buffer);
       received++;
     }
-
-    const existingManifest = readJSON(path.join(snapshotDir, "manifest.json"), {
-      siteId,
-      siteName: siteConfig(siteId).name,
-      source: siteConfig(siteId).source,
-      snapshotId: manifest.snapshotId,
-      nodeId: manifest.nodeId || "peer",
-      createdAt: manifest.createdAt || new Date().toISOString(),
-      files: [],
-      fileCount: 0,
-      totalBytes: 0
+    const complete = [...declared.entries()].every(([rel, meta]) => {
+      const file = path.join(snapshotDir, rel);
+      try {
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
+        const data = fs.readFileSync(file);
+        return data.length === meta.size && sha256(data) === meta.sha256;
+      } catch { return false; }
     });
-
-    const byPath = new Map(existingManifest.files.map(item => [item.path, item]));
-    for (const file of files) {
-      byPath.set(file.path, {
-        path: file.path,
-        mime: file.mime || fileMime(file.path).split(";")[0],
-        size: Buffer.from(file.contentBase64, "base64").length,
-        sha256: file.sha256
-      });
+    if (complete) {
+      const stored = {
+        siteId, siteName: site.name, source: site.source,
+        snapshotId: manifest.snapshotId, nodeId: manifest.nodeId || "peer",
+        createdAt: manifest.createdAt || new Date().toISOString(),
+        files: manifest.files, fileCount: manifest.files.length,
+        totalBytes: expectedBytes, receivedAt: new Date().toISOString()
+      };
+      jsonWrite(path.join(snapshotDir, "manifest.json"), stored);
+      const old = activeSnapshot(siteId);
+      // Prefer the incoming snapshot only when it is newer than the current one.
+      const incomingTime = Date.parse(stored.createdAt) || 0;
+      const currentTime = old ? (Date.parse(old.manifest.createdAt) || 0) : -1;
+      if (!old || incomingTime >= currentTime) {
+        jsonWrite(path.join(siteDir(siteId), "active.json"), { snapshotId: stored.snapshotId, updatedAt: new Date().toISOString() });
+      }
+      if (!forwardedSnapshots.has(`${siteId}:${stored.snapshotId}`)) {
+        forwardedSnapshots.add(`${siteId}:${stored.snapshotId}`);
+        broadcastSnapshot(siteId, stored, snapshotDir, normalizePublicUrl(sourceUrl || "")).catch(e => console.warn("Forward replication:", e.message));
+      }
     }
-
-    existingManifest.files = [...byPath.values()];
-    existingManifest.fileCount = existingManifest.files.length;
-    existingManifest.totalBytes = existingManifest.files.reduce((sum, f) => sum + f.size, 0);
-    existingManifest.lastReceivedAt = new Date().toISOString();
-
-    writeJSON(path.join(snapshotDir, "manifest.json"), existingManifest);
-    writeManifest(siteId, existingManifest);
-    writeJSON(path.join(siteDir, "active.json"), {
-      snapshotId: manifest.snapshotId,
-      updatedAt: new Date().toISOString()
-    });
-
-    res.json({ success: true, nodeId: NODE_ID, received });
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
+    res.json({ success: true, nodeId: NODE_ID, received, complete, snapshotId: manifest.snapshotId });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
-// ---------------------------------------------------------------------------
-// Serve the most recently received snapshot.
-// No downloaded server-side code is executed.
-// ---------------------------------------------------------------------------
-
-app.get("/sites/:id/*", (req, res) => {
-  const site = siteConfig(req.params.id);
-  if (!site) return res.status(404).send("Unknown replicated website");
-
-  const siteDir = siteDirectory(site.id);
-  const active = readJSON(path.join(siteDir, "active.json"), null);
-  if (!active?.snapshotId) {
-    return res.status(503).send("No local snapshot is available for this website yet.");
-  }
-
-  let relative;
+// Express 4 and 5 compatible route. Only files inside the selected snapshot
+// directory can be served; no downloaded server-side code is executed.
+app.get(/^\/sites\/([^/]+)\/?(.*)$/, (req, res) => {
+  let id, relative;
   try {
-    relative = safeRelativePath(req.params[0] || "index.html");
-  } catch {
-    return res.status(400).send("Invalid file path");
-  }
-
-  const snapshotDir = path.resolve(siteDir, "snapshots", active.snapshotId);
-  let target = path.resolve(snapshotDir, relative);
-
-  if (!target.startsWith(snapshotDir + path.sep) && target !== snapshotDir) {
-    return res.status(400).send("Invalid file path");
-  }
-
+    id = decodeURIComponent(req.params[0]);
+    relative = safeRelativePath(decodeURIComponent(req.params[1] || "index.html"));
+  } catch { return res.status(400).send("Invalid replica path"); }
+  if (!siteConfig(id)) return res.status(404).send("Unknown replicated website");
+  const current = activeSnapshot(id);
+  if (!current) return res.status(503).send("No complete local snapshot is available yet.");
+  const root = path.resolve(current.dir);
+  let target = path.resolve(root, relative);
+  if (!target.startsWith(root + path.sep)) return res.status(400).send("Invalid file path");
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
-    // SPA fallback for client-side routes.
-    const fallback = path.join(snapshotDir, "index.html");
-    if (fs.existsSync(fallback)) target = fallback;
-    else return res.status(404).send("This file is not present in the local snapshot.");
+    const fallback = path.join(root, "index.html");
+    if (!fs.existsSync(fallback)) return res.status(404).send("File not present in local snapshot.");
+    target = fallback;
   }
-
   res.setHeader("X-Replica-Node", NODE_ID);
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Type", fileMime(target));
+  res.setHeader("Content-Type", mimeFor(target));
   res.setHeader("Cache-Control", "public, max-age=60");
   fs.createReadStream(target).pipe(res);
 });
 
-// ---------------------------------------------------------------------------
-// Dynamic application backup/export channel.
-// This stores application-export JSON as data; it never executes it.
-// Only authenticated network members can upload/download backups.
-// ---------------------------------------------------------------------------
-
-app.post("/api/site-backups/:id", requireNetworkSecret, (req, res) => {
-  const site = siteConfig(req.params.id);
-  if (!site) return res.status(404).json({ error: "Unknown website" });
-
-  const body = req.body;
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return res.status(400).json({ error: "A JSON object export is required" });
-  }
-
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized, "utf8") > 5 * 1024 * 1024) {
-    return res.status(413).json({ error: "Backup exceeds 5 MB" });
-  }
-
-  const backup = {
-    siteId: site.id,
-    createdAt: new Date().toISOString(),
-    createdByNode: NODE_ID,
-    sha256: sha256(Buffer.from(serialized)),
-    data: body
-  };
-
-  const backupFile = path.join(siteDirectory(site.id), "backups", "latest.json");
-  writeJSON(backupFile, backup);
-
-  res.status(201).json({
-    success: true,
-    siteId: site.id,
-    sha256: backup.sha256,
-    createdAt: backup.createdAt
-  });
-});
-
-app.get("/api/site-backups/:id", requireNetworkSecret, (req, res) => {
-  const site = siteConfig(req.params.id);
-  if (!site) return res.status(404).json({ error: "Unknown website" });
-
-  const backup = readJSON(
-    path.join(siteDirectory(site.id), "backups", "latest.json"),
-    null
-  );
-
-  if (!backup) return res.status(404).json({ error: "No application backup exists" });
-  res.json(backup);
-});
-
-// ---------------------------------------------------------------------------
-// Posts API (preserved)
-// ---------------------------------------------------------------------------
-
-app.get("/api/posts", (req, res) => {
-  const posts = getPosts();
-  const since = req.query.since ? Date.parse(req.query.since) : 0;
-
-  if (req.query.since && !Number.isFinite(since)) {
-    return res.status(400).json({ error: "Invalid since timestamp" });
-  }
-
-  res.json({
-    nodeId: NODE_ID,
-    count: posts.length,
-    posts: posts.filter(post => Date.parse(post.createdAt) > since)
-  });
-});
-
-app.post("/api/posts", rateLimit, async (req, res) => {
-  const { author, content } = req.body || {};
-
-  if (
-    typeof author !== "string" || !author.trim() || author.length > 100 ||
-    typeof content !== "string" || !content.trim() || content.length > 5000
-  ) {
-    return res.status(400).json({ error: "Valid author and post content required" });
-  }
-
-  const post = {
-    id: crypto.randomUUID(),
-    author: author.trim(),
-    content: content.trim(),
-    originNode: NODE_ID,
-    createdAt: new Date().toISOString()
-  };
-
-  savePosts([...getPosts(), post]);
-  broadcastPosts([post]).catch(console.error);
-  res.status(201).json({ success: true, post });
-});
-
-app.post("/api/sync", requireNetworkSecret, async (req, res) => {
-  const { posts, hops = 0, sourceUrl = null } = req.body || {};
-
-  if (
-    !Array.isArray(posts) || posts.length > 100 ||
-    !Number.isInteger(hops) || hops < 0 || hops > MAX_SYNC_HOPS
-  ) {
-    return res.status(400).json({ error: "Invalid synchronization request" });
-  }
-
-  if (!posts.every(validPost)) {
-    return res.status(400).json({ error: "Invalid post data" });
-  }
-
-  const added = mergePosts(posts);
-  if (added.length && hops < MAX_SYNC_HOPS) {
-    broadcastPosts(added, hops, sourceUrl).catch(console.error);
-  }
-
-  res.json({
-    success: true,
-    nodeId: NODE_ID,
-    received: posts.length,
-    added: added.length
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Automatic refresh of configured websites
-// ---------------------------------------------------------------------------
-
 async function refreshAllSites() {
   for (const site of SITES) {
     try {
-      console.log(`[replica] Refreshing ${site.id} from ${site.source}`);
+      console.log(`[replication] Refreshing ${site.id}`);
       await captureSite(site.id);
-    } catch (error) {
-      // Crucially, a failed refresh does not delete the previous working copy.
-      console.warn(`[replica] Keeping previous ${site.id} snapshot: ${error.message}`);
+    } catch (e) {
+      console.warn(`[replication] ${site.id}: ${e.message}; keeping previous snapshot`);
     }
   }
 }
-
-app.get("/api/replication/status", (req, res) => {
-  res.json({
-    nodeId: NODE_ID,
-    refreshIntervalMs: SITE_REFRESH_INTERVAL_MS,
-    sites: SITES.map(site => {
-      const active = readJSON(path.join(siteDirectory(site.id), "active.json"), null);
-      const manifest = readManifest(site.id);
-      return {
-        id: site.id,
-        source: site.source,
-        hasReplica: Boolean(active),
-        snapshotId: active?.snapshotId || null,
-        lastSnapshot: manifest?.createdAt || null,
-        localUrl: `/sites/${site.id}/`
-      };
-    })
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Error handling and startup
-// ---------------------------------------------------------------------------
+async function maintainPeers() {
+  const peers = getPeers();
+  await Promise.all(peers.map(checkPeer));
+  // Retry missed snapshot delivery when peers return online.
+  for (const peer of peers) {
+    if (!peerHealth.get(peer.url)?.online) continue;
+    await pushAllActiveSnapshots(peer);
+  }
+}
 
 app.use((err, req, res, next) => {
-  console.error("Server error:", err.message);
+  console.error("Request error:", err.stack || err.message);
   if (res.headersSent) return next(err);
   res.status(500).json({ error: "Internal server error" });
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log("------------------------------------------");
-  console.log(" FriendCodeForum Distributed Node 3.0");
-  console.log("------------------------------------------");
+  console.log("FriendCodeForum Distributed Website Node 4.0");
   console.log("Node ID:", NODE_ID);
   console.log("Port:", PORT);
-  console.log("Public URL:", PUBLIC_URL || "Not configured");
-  console.log("Network authentication:", NETWORK_SECRET ? "Enabled" : "NOT CONFIGURED");
-  console.log("Peers:", getPeers().length);
-  console.log("Posts:", getPosts().length);
-  console.log("Replicated websites:", SITES.length);
-  console.log("------------------------------------------");
-
-  // Start after the HTTP listener is ready. Existing snapshots remain available
-  // even when the original websites are offline.
+  console.log("Public URL:", PUBLIC_URL || "NOT CONFIGURED - peer handshakes require PUBLIC_URL");
+  console.log("Network authentication:", NETWORK_SECRET ? "enabled" : "NOT CONFIGURED");
+  console.log("Website origins:", SITES.length);
+  console.log("Forum posts system: removed");
   setTimeout(() => {
-    refreshAllSites().catch(console.error);
-    setInterval(() => refreshAllSites().catch(console.error), SITE_REFRESH_INTERVAL_MS)
-      .unref();
-  }, 3000);
+    refreshAllSites().catch(e => console.error("Initial replication:", e.message));
+    maintainPeers().catch(e => console.error("Peer maintenance:", e.message));
+    setInterval(() => refreshAllSites().catch(console.error), REFRESH_MS).unref();
+    setInterval(() => maintainPeers().catch(console.error), 60_000).unref();
+  }, 2500);
 });
 
-//path = Path("/mnt/data/server.js")
-//path.write_text(code, encoding="utf-8")
-//print(f"Created {path} ({len(code.splitlines())} lines, {path.stat().st_size} bytes)")
+//(out/"server.js").write_text(server_js)
+//(out/"index.html").write_text(index_html)
+//(out/"package.json").write_text(package_json)
+//(out/"README.md").write_text(readme)
+///zip_path = Path("/mnt/data/friendcodeforum-node-4.0-fixed.zip")
+//with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+//    for f in out.iterdir():
+//        z.write(f, arcname=f.name)
+//print("Created updated project files:")
+//for f in out.iterdir():
+//    print(f"{f.name}: {f.stat().st_size:,} bytes")
+//print(f"ZIP: {zip_path} ({zip_path.stat().st_size:,} bytes)")
