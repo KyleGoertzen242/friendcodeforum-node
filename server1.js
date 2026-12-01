@@ -29,12 +29,8 @@ const SYNC_BATCH_BYTES = 1_500_000;
 const MAX_PEERS = 100;
 
 const SITES = [
-  { id: "kyle-home", name: "Kyle Goertzen Website", source: "https://kylegoertzen242.github.io/", sourcePath: "/" },
-  { id: "friendcodeforum", name: "FriendCodeForum", source: "https://www.friendcodeforum.com/", sourcePath: "/" },
   { id: "blockchain", name: "Kyle20000 Blockchain", source: "https://kylegoertzen242.github.io/blockchain/", sourcePath: "/blockchain/" },
   { id: "node-base", name: "Node Base", source: "https://node-base.base44.app/", sourcePath: "/" },
-  { id: "friendcodeforum-node", name: "FriendCodeForum Node", source: "https://kylegoertzen242.github.io/friendcodeforum-node/", sourcePath: "/friendcodeforum-node/" },
-  { id: "node-base-node", name: "Node Base Node", source: "https://kylegoertzen242.github.io/node-base-node/", sourcePath: "/node-base-node/" },
   { id: "page", name: "Kyle Goertzen Page", source: "https://kylegoertzen242.github.io/page/", sourcePath: "/page/" }
 ];
 
